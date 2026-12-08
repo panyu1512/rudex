@@ -256,6 +256,8 @@ WAL mode. Versioned with `PRAGMA user_version`: a schema change drops and rebuil
 | F6 | Splits render the active tab's pane tree; terminals are moved between pane slots and an off-screen parking lot (not `display:none`, where xterm cannot measure) | Keeps each xterm instance and its scrollback across splits, closes and tab switches. |
 | F6 | `close_tab` closes the focused pane (the tab when it is the last one); pane focus on macOS is ⌥⌘←/→ rather than ⌘[ / ⌘] | Standard in tabbed terminals; `[` and `]` need Option on many keyboard layouts. |
 | F6 | Pane ↔ AI session (RF-10) from the pane's running block (`claude …` command, its start time and cwd) matched to the first session logged in that directory after it started, instead of the process tree | No `libproc`/`unsafe` on macOS. Limits: needs shell integration; a resumed session (`claude --resume`) or two sessions started in the same directory at the same moment are not told apart. |
+| F6 | Screen reader mode is opt-in (`[terminal] screen_reader`), not detected | A webview cannot tell whether a screen reader is running, and xterm's accessibility tree costs on every write. |
+| F6 | Accessibility is audited by axe-core inside the smoke run (lazy chunk, bench mode only); serious/critical violations fail CI | Audits the real UI on both WebViews, not a test DOM. |
 | F5 | macOS signed *ad hoc*, not notarized; Homebrew postponed | No Apple Developer account. Official casks require notarization. |
 | F5 | The throughput bottleneck is the macOS PTY read (~36 MiB/s for the session alone), not xterm (~80 MiB/s) | Measured with `crates/rudex-session/tests/throughput.rs`. If more is needed, optimize the read (reused buffers, larger reads). |
 

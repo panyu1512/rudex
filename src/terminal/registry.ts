@@ -12,6 +12,7 @@ import type { Loaded } from "../ipc/bindings/Loaded";
 import { type Block, BlockTracker } from "./blocks";
 import { type BlockView, decorateBlocks } from "./blockDecorations";
 import { sanitizeTitle } from "./sanitize";
+import { announce, blockAnnouncement } from "../a11y";
 import { useSearch } from "../stores/search";
 
 /** Match highlighting for the search box (overview-ruler colors are required by the addon). */
@@ -153,6 +154,7 @@ export function selectBlock(entry: Entry, block: Block): void {
   const range = entry.blocks.range(block);
   if (!range) return;
   entry.selected = block;
+  announce(blockAnnouncement(block));
   entry.term.selectLines(range.start, range.end);
   entry.term.scrollToLine(Math.max(0, range.start - 1));
 }
@@ -198,6 +200,7 @@ export function applyConfig(loaded: Loaded): void {
     e.term.options.fontSize = o.fontSize;
     e.term.options.scrollback = o.scrollback;
     e.term.options.theme = o.theme;
+    e.term.options.screenReaderMode = o.screenReaderMode;
     if (e.el.parentElement !== parking) e.fit.fit();
   }
 }
@@ -214,5 +217,6 @@ function options(loaded: Loaded) {
     fontSize: Math.min(72, Math.max(6, font.size + fontDelta)),
     scrollback: terminal.scrollback,
     theme: loaded.theme,
+    screenReaderMode: terminal.screen_reader,
   };
 }

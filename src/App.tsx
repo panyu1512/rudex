@@ -255,7 +255,7 @@ export function App() {
       <TabBar onNew={() => void newTab()} onClose={closeTab} />
       <ConfigErrors />
       <div className="workspace">
-        <main className="terminals">{activeTab && <PaneView key={activeTab.id} tab={activeTab} />}</main>
+        <main id="terminals" className="terminals" aria-label="Terminals">{activeTab && <PaneView key={activeTab.id} tab={activeTab} />}</main>
         {searchOpen && <SearchBar key={activeId} entry={activeId === undefined ? undefined : registry.get(activeId)} />}
         {/* Overlay: drawn over the terminal so opening it never changes the terminal's size. */}
         {aiOpen && (

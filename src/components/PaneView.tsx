@@ -2,7 +2,7 @@
 // scrollback, survive splits, closes and tab switches).
 import { useLayoutEffect, useRef } from "react";
 import * as registry from "../terminal/registry";
-import { type PaneNode, type Tab, useTabs } from "../stores/tabs";
+import { leaves, type PaneNode, type Tab, useTabs } from "../stores/tabs";
 
 const KEY_STEP = 0.05;
 
@@ -12,7 +12,12 @@ export function PaneView({ tab }: { tab: Tab }) {
 
 function Node({ node, path, tab }: { node: PaneNode; path: string; tab: Tab }) {
   const box = useRef<HTMLDivElement>(null);
-  if (node.kind === "leaf") return <Slot sessionId={node.sessionId} focused={tab.focus === node.sessionId} split={tab.root.kind === "split"} />;
+  if (node.kind === "leaf") {
+    const all = leaves(tab.root);
+    const title = tab.titles[node.sessionId] ?? "shell";
+    const label = all.length > 1 ? `Terminal: ${title} (pane ${all.indexOf(node.sessionId) + 1} of ${all.length})` : `Terminal: ${title}`;
+    return <Slot sessionId={node.sessionId} focused={tab.focus === node.sessionId} split={all.length > 1} label={label} />;
+  }
 
   const horizontal = node.dir === "row"; // side by side
   const setRatio = (ratio: number) => useTabs.getState().setRatio(tab.id, path, ratio);
@@ -63,7 +68,7 @@ function Node({ node, path, tab }: { node: PaneNode; path: string; tab: Tab }) {
   );
 }
 
-function Slot({ sessionId, focused, split }: { sessionId: number; focused: boolean; split: boolean }) {
+function Slot({ sessionId, focused, split, label }: { sessionId: number; focused: boolean; split: boolean; label: string }) {
   const el = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const slot = el.current;
@@ -74,6 +79,8 @@ function Slot({ sessionId, focused, split }: { sessionId: number; focused: boole
   return (
     <div
       ref={el}
+      role="group"
+      aria-label={label}
       className={`pane-slot${focused && split ? " focused" : ""}`}
       onMouseDown={() => useTabs.getState().focusPane(sessionId)}
     />

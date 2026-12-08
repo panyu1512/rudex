@@ -8,10 +8,28 @@ import * as ipc from "../ipc/commands";
 import { compact, duration, money, projectName, totalTokens } from "../aiFormat";
 import { useAi } from "../stores/ai";
 import claudeIcon from "../assets/claude.svg";
+import * as registry from "../terminal/registry";
+import { sessionOf, useTabs } from "../stores/tabs";
+
+function focusTerminal() {
+  const { tabs, active } = useTabs.getState();
+  const tab = tabs.find((t) => t.id === active);
+  if (tab) registry.get(sessionOf(tab))?.term.focus();
+}
 
 export default function AiPanel() {
   const { data, error, toggle } = useAi();
   const ref = useRef<HTMLElement>(null);
+
+  // Keyboard users land inside the panel; Esc (only when focus is here, so vim keeps its Esc) closes it and
+  // hands focus back to the terminal.
+  useEffect(() => ref.current?.focus(), []);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    toggle();
+    focusTerminal();
+  };
 
   // Close on a click anywhere outside (the terminal included). The Details button toggles on its own.
   useEffect(() => {
@@ -25,14 +43,14 @@ export default function AiPanel() {
   }, [toggle]);
 
   return (
-    <section ref={ref} id="ai-details" className="ai-panel" aria-label="AI usage details">
+    <section ref={ref} id="ai-details" className="ai-panel" aria-label="AI usage details" tabIndex={-1} onKeyDown={onKeyDown}>
       <header className="ai-head">
         <h2>
           <img src={claudeIcon} alt="" className="ai-logo" />
           Claude Code
         </h2>
         <span className="ai-note">local · estimated cost</span>
-        <button type="button" aria-label="Close AI usage details" onClick={toggle}>
+        <button type="button" aria-label="Close AI usage details" onClick={() => { toggle(); focusTerminal(); }}>
           ×
         </button>
       </header>

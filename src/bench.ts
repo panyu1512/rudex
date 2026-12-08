@@ -170,6 +170,19 @@ export async function runBench(t: MountedTerminal, firstOutputMs: number, mode: 
     (e: unknown) => ({ error: String(e) }),
   );
 
+  // 6. Accessibility audit of the real UI (smoke/CI only; axe is a lazy chunk, never on the startup path).
+  // With the overlays open too, so they are audited as well.
+  const [{ default: axe }, { useAi }, { useSearch }] = await Promise.all([import("axe-core"), import("./stores/ai"), import("./stores/search")]);
+  useAi.setState({ open: true });
+  useSearch.getState().setOpen(true);
+  await sleep(800); // lazy AI panel chunk + render
+  const audit = await axe.run(document, { resultTypes: ["violations"] });
+  useAi.setState({ open: false });
+  useSearch.getState().setOpen(false);
+  const a11yViolations = audit.violations
+    .filter((v) => v.impact === "serious" || v.impact === "critical")
+    .map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length, target: v.nodes[0]?.target.join(" ") }));
+
   const report = {
     mode,
     renderer: rendererBefore,
@@ -181,6 +194,7 @@ export async function runBench(t: MountedTerminal, firstOutputMs: number, mode: 
     ctrlCUnderFloodMs,
     webglLossFallbackOk: fallbackOk,
     pageErrors,
+    a11yViolations,
     fontLoaded: document.fonts.check('13px "Geist Mono"'),
     terminalFont: t.term.options.fontFamily,
     ai,

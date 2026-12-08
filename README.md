@@ -59,6 +59,10 @@ theme = "rudex-dark"            # "rudex-light", or a file in ~/.config/rudex/th
 family = "'Geist Mono', Menlo, monospace"
 size = 13
 
+[terminal]
+scrollback = 10000
+screen_reader = false           # VoiceOver / Orca support
+
 [shell]
 integration = true              # command blocks (new tabs)
 
@@ -89,6 +93,16 @@ integration = true              # command blocks (new tabs)
 | AI usage details | ⇧⌘A | Ctrl+Shift+A |
 | Zoom in / out / reset | ⌘= / ⌘− / ⌘0 | Ctrl+= / Ctrl+− / Ctrl+0 |
 | Copy / paste | ⌘C / ⌘V | Ctrl+Shift+C / Ctrl+Shift+V |
+
+## Accessibility
+
+- **Screen readers:** set `[terminal] screen_reader = true` to expose the terminal text to VoiceOver or Orca. It is off by default because it slows down heavy output.
+- **Blocks:** moving between blocks (⌘↑ / ⌘↓) announces the command, its exit code, duration and directory.
+- **Tabs:** Tab reaches the tab bar; ← / → move between tabs, Enter opens one and Delete closes it.
+- **Panes** are labelled with their title and position; separators resize with the arrow keys.
+- **AI usage details** (⇧⌘A) take the focus; Esc closes them and returns to the terminal.
+
+CI checks the real app with [axe-core](https://github.com/dequelabs/axe-core) on macOS and Linux and fails on serious or critical issues.
 
 ## Restoring the window
 

@@ -20,6 +20,8 @@ if (report) {
   if (!(report.startupFirstOutputPaintedMs <= Number(maxStartup)))
     failures.push(`startup ${report.startupFirstOutputPaintedMs} ms > ${maxStartup} ms budget`);
   if (!(report.keyEchoMs?.n > 0)) failures.push("no key echo samples");
+  if (report.a11yViolations?.length)
+    failures.push(`accessibility (axe, serious/critical): ${report.a11yViolations.map((v) => `${v.id} ×${v.nodes} at ${v.target}`).join(" | ")}`);
 
   const summary = [
     "| metric | value |",
@@ -29,6 +31,7 @@ if (report) {
     `| key echo p50 / p95 | ${report.keyEchoMs?.p50} / ${report.keyEchoMs?.p95} ms |`,
     `| WebGL fallback | ${report.webglLossFallbackOk ?? "n/a (no WebGL)"} |`,
     `| AI records | ${report.ai?.records ?? report.ai?.error} |`,
+    `| a11y violations (serious/critical) | ${report.a11yViolations?.length ?? "n/a"} |`,
   ].join("\n");
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Smoke: ${report.userAgent}\n\n${summary}\n`);
   console.log(summary);

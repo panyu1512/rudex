@@ -44,6 +44,8 @@ pub struct Font {
 #[ts(export)]
 pub struct Terminal {
     pub scrollback: u32,
+    /// Expose the terminal text to screen readers. Off by default: it has a cost.
+    pub screen_reader: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -83,7 +85,10 @@ impl Default for Font {
 
 impl Default for Terminal {
     fn default() -> Self {
-        Self { scrollback: 10_000 }
+        Self {
+            scrollback: 10_000,
+            screen_reader: false,
+        }
     }
 }
 

@@ -10,6 +10,7 @@
 
 [terminal]
 # scrollback = 10000        # lines kept per tab, up to 1000000
+# screen_reader = false     # expose terminal text to VoiceOver/Orca (has a cost)
 
 [shell]
 # integration = true        # command blocks for zsh, bash and fish (no dotfile is changed); new tabs only

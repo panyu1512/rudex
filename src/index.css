@@ -20,11 +20,11 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .tabbar { display: flex; align-items: center; gap: 4px; padding: 4px 6px 0; user-select: none; }
 .tabs { display: flex; gap: 2px; overflow-x: auto; min-width: 0; }
 .tab { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; font-size: 13px;
-       opacity: 0.6; cursor: default; max-width: 220px; }
-.tab[aria-selected="true"] { opacity: 1; box-shadow: inset 0 -2px 0 var(--fg); } /* one background everywhere: mark with a line */
-.tab .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+       opacity: 0.72; cursor: default; max-width: 220px; }
+.tab.active { opacity: 1; box-shadow: inset 0 -2px 0 var(--fg); } /* one background everywhere: mark with a line */
+.tab .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
 .tab input { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 3px; width: 140px; }
-.tabbar button { font: inherit; color: inherit; background: none; border: 0; border-radius: 4px; padding: 0 6px; cursor: pointer; opacity: 0.7; }
+.tabbar button { font: inherit; color: inherit; background: none; border: 0; border-radius: 4px; padding: 0 6px; cursor: pointer; opacity: 0.72; }
 .tabbar button:hover, .tabbar button:focus-visible { opacity: 1; background: color-mix(in srgb, var(--fg) 15%, transparent); }
 
 .config-errors { display: flex; align-items: flex-start; gap: 8px; margin: 4px 6px; padding: 6px 10px; border-radius: 6px;
@@ -68,14 +68,14 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
   border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent); box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
   font: 13px var(--ui-font); }
 .ai-panel h2 { font-size: 15px; margin: 0; }
-.ai-panel h3 { font-size: 12px; font-weight: 600; margin: 0 0 6px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.8; }
+.ai-panel h3 { font-size: 12px; font-weight: 600; margin: 0 0 6px; text-transform: uppercase; letter-spacing: 0.04em; }
 .ai-panel p { margin: 2px 0; }
 .ai-panel button { font: inherit; color: inherit; background: none; border: 1px solid color-mix(in srgb, var(--fg) 20%, transparent);
   border-radius: 4px; padding: 2px 8px; cursor: pointer; }
 .ai-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .ai-panel details { margin-top: 10px; }
 .ai-head button { margin-left: auto; border: 0; }
-.ai-note, .ai-muted { opacity: 0.65; }
+.ai-note, .ai-muted { opacity: 0.72; }
 .ai-warn { color: var(--theme-red, #e06c75); }
 .ai-card { padding: 8px 0; border-top: 1px solid color-mix(in srgb, var(--fg) 10%, transparent); }
 .ai-hero { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -108,7 +108,7 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
   padding: 4px 6px; background: var(--bg); border: 1px solid color-mix(in srgb, var(--fg) 20%, transparent);
   border-radius: 6px; box-shadow: 0 4px 12px rgb(0 0 0 / 30%); font: 13px var(--ui-font); }
 .search-bar input { width: 200px; font: inherit; color: inherit; background: transparent; border: 0; outline: none; }
-.search-status { min-width: 72px; opacity: 0.65; font-variant-numeric: tabular-nums; }
+.search-status { min-width: 72px; opacity: 0.72; font-variant-numeric: tabular-nums; }
 .search-bar button { font: inherit; color: inherit; background: none; border: 0; border-radius: 4px; padding: 1px 6px; cursor: pointer; opacity: 0.8; }
 .search-bar button:hover, .search-bar button:focus-visible { opacity: 1; background: color-mix(in srgb, var(--fg) 15%, transparent); }
 
@@ -123,3 +123,9 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .pane-split.row > .pane-separator { width: 5px; cursor: col-resize; }
 .pane-split.col > .pane-separator { height: 5px; cursor: row-resize; background-size: 100% 1px; }
 .pane-separator:hover, .pane-separator:focus-visible { background-color: color-mix(in srgb, var(--fg) 25%, transparent); outline: none; }
+
+/* Dimmed text never goes below 72 % opacity: that keeps ≥ 4.5:1 contrast on both built-in themes. */
+/* Visually hidden but read by screen readers. */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.tab .title:focus-visible { outline: 1px solid var(--fg); outline-offset: 2px; border-radius: 2px; }
+.ai-panel:focus { outline: none; } /* focused programmatically as a container */

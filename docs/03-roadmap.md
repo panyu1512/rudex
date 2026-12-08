@@ -2,7 +2,7 @@
 
 Estimation assumptions: a single developer, side project. Estimates are **relative**, in sizes: S = 1, M = 2, L = 4, XL = 8 points. No dates. Every phase ends in something usable and tagged (`v0.N`).
 
-Status: **F0–F5 done** (the MVP shipped as `v0.4.0`); F6 in progress (splits and layout restore done).
+Status: **F0–F5 done** (the MVP shipped as `v0.4.0`); F6 in progress (splits, layout restore, pane ↔ AI session and accessibility done; new providers pending).
 
 ---
 
@@ -119,12 +119,10 @@ Done:
 - **Splits**: binary pane tree per tab, ⌘D / ⇧⌘D, focus with ⌥⌘←/→, keyboard-resizable separators; new panes and tabs start in the focused pane's cwd.
 - **Restore**: tabs, panes, ratios, names and each pane's cwd (`state.json`, written atomically and never saved empty); the prespawned shell starts directly in the first pane's directory.
 - **Pane ↔ AI session** (RF-10): when the focused pane runs `claude`, the usage bar and details show that session's cost, tokens and model.
+- **Accessibility**: opt-in xterm screen reader mode (`[terminal] screen_reader`); selected blocks are announced (command, exit code, duration, cwd); WAI-ARIA tabs with arrow keys; labelled panes; the AI details take focus and close with Esc. CI runs axe-core on the real app (overlays open) and fails on serious or critical violations.
 
 Pending:
 - **Codex CLI**, **Gemini CLI** and **opencode** providers (S–M each): implement the trait, add fixtures, enable/disable in config.
-- **Splits**: UI on top of the existing `PaneNode`, with keybindings and resize.
-- **Restore** the tab layout and each tab's cwd (no scrollback).
-- Accessibility: xterm.js screen reader support and an audited keyboard path for blocks.
 
 v1 criterion: every RF in document 01 is met (except those marked out of scope) and every RNF is measured in CI or in the release benchmark.
 
