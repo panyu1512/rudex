@@ -30,6 +30,10 @@ pub enum Action {
     ToggleBlockFold,
     ToggleAiPanel,
     Find,
+    SplitRight,
+    SplitDown,
+    FocusNextPane,
+    FocusPrevPane,
 }
 
 /// Normalized chord → action.
@@ -124,6 +128,10 @@ fn defaults(mac: bool) -> Vec<(&'static str, Action)> {
             ("shift+cmd+f", ToggleBlockFold),
             ("shift+cmd+a", ToggleAiPanel),
             ("cmd+f", Find),
+            ("cmd+d", SplitRight),
+            ("shift+cmd+d", SplitDown),
+            ("alt+cmd+right", FocusNextPane), // arrows: `[` and `]` need Option on many layouts
+            ("alt+cmd+left", FocusPrevPane),
         ]
     } else {
         vec![
@@ -148,6 +156,10 @@ fn defaults(mac: bool) -> Vec<(&'static str, Action)> {
             ("ctrl+shift+e", ToggleBlockFold), // Ctrl+Shift+F is find, as in other Linux terminals
             ("ctrl+shift+a", ToggleAiPanel),
             ("ctrl+shift+f", Find),
+            ("ctrl+shift+d", SplitRight),
+            ("ctrl+shift+s", SplitDown),
+            ("ctrl+shift+n", FocusNextPane),
+            ("ctrl+shift+p", FocusPrevPane),
         ]
     }
 }

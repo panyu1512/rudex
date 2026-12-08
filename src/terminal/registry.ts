@@ -41,27 +41,43 @@ interface Hooks {
   /** Return false to stop xterm from sending the key to the shell. */
   onKey: (e: KeyboardEvent) => boolean;
   onTitle: (id: ipc.SessionId, title: string) => void;
+  onFocus: (id: ipc.SessionId) => void;
+  /** The shell reported a new working directory (OSC 7). */
+  onCwd: (id: ipc.SessionId) => void;
 }
 
 const entries = new Map<ipc.SessionId, Entry>();
-let host: HTMLElement | null = null;
 let hooks: Hooks | null = null;
 let fontDelta = 0; // zoom, on top of config font.size
 
-export function init(container: HTMLElement, h: Hooks): void {
-  host = container;
+/** Where terminals live while no pane shows them (inactive tabs, just created). It keeps a real layout, off screen:
+ *  xterm cannot measure its cells inside `display: none`. */
+const parking = document.createElement("div");
+parking.setAttribute("aria-hidden", "true");
+parking.style.cssText = "position:fixed;left:-10000px;top:0;width:800px;height:600px;visibility:hidden;";
+
+export function init(h: Hooks): void {
   hooks = h;
+  document.body.appendChild(parking);
 }
 
 export const get = (id: ipc.SessionId) => entries.get(id);
 
-/** Attaches to `sessionId` (the prespawned shell), or spawns a new shell when omitted. */
-export async function open(loaded: Loaded, sessionId?: ipc.SessionId, onParsed?: (chunk: Uint8Array) => void): Promise<Entry> {
-  if (!host || !hooks) throw new Error("registry.init() first");
-  const { onKey, onTitle } = hooks;
+interface OpenOptions {
+  /** Attach to this running session (the prespawned shell) instead of spawning a new one. */
+  sessionId?: ipc.SessionId;
+  /** Working directory for a new shell. */
+  cwd?: string | undefined;
+  onParsed?: (chunk: Uint8Array) => void;
+}
+
+/** Creates a terminal (parked until a pane attaches it) for a new shell or a running session. */
+export async function open(loaded: Loaded, { sessionId, cwd, onParsed }: OpenOptions = {}): Promise<Entry> {
+  if (!hooks) throw new Error("registry.init() first");
+  const { onKey, onTitle, onFocus, onCwd } = hooks;
   const el = document.createElement("div");
   el.className = "terminal";
-  host.appendChild(el);
+  parking.appendChild(el);
 
   const term = new Terminal({
     ...options(loaded),
@@ -102,7 +118,7 @@ export async function open(loaded: Loaded, sessionId?: ipc.SessionId, onParsed?:
       onParsed?.(bytes);
     });
   };
-  const info = sessionId === undefined ? await ipc.create(term.cols, term.rows, output) : await ipc.attach(sessionId, output);
+  const info = sessionId === undefined ? await ipc.create(term.cols, term.rows, output, cwd) : await ipc.attach(sessionId, output);
   id = info.id;
 
   const write = async (data: string) => {
@@ -112,11 +128,17 @@ export async function open(loaded: Loaded, sessionId?: ipc.SessionId, onParsed?:
   term.onResize(({ cols, rows }) => void ipc.resize(id, cols, rows));
   term.onTitleChange((title) => onTitle(id, sanitizeTitle(title)));
   if (sessionId !== undefined) void ipc.resize(id, term.cols, term.rows); // prespawned at 80x24; SIGWINCH redraws
+  // Fit only inside a pane: fitting to the parking lot would resize the shell on every tab switch.
   new ResizeObserver(() => {
-    if (el.offsetParent !== null) fit.fit(); // hidden tabs have no size; they fit when shown
+    if (el.parentElement !== parking) fit.fit();
   }).observe(el);
+  term.textarea?.addEventListener("focus", () => onFocus(id));
 
   const blocks = new BlockTracker(term);
+  term.parser.registerOscHandler(7, () => {
+    queueMicrotask(() => onCwd(id)); // after the tracker has stored it
+    return false; // let the tracker's own handler run too
+  });
   const entry: Entry = { id, shell: info.shell, term, renderer: () => renderer, write, fit, el, blocks, search, blockView: { toggleFold: () => {}, dispose: () => {} } };
   entry.blockView = decorateBlocks(term, blocks, (b) => selectBlock(entry, b));
   entries.set(id, entry);
@@ -141,13 +163,19 @@ export function targetBlock(entry: Entry): Block | undefined {
   return visibleBlocks(entry).findLast((b) => b.state === "finished");
 }
 
-/** Shows one terminal, hides the rest. */
-export function show(id: ipc.SessionId): void {
-  for (const e of entries.values()) e.el.style.display = e.id === id ? "" : "none";
+/** Moves a terminal into a pane's slot (its xterm instance and scrollback are kept). */
+export function attach(id: ipc.SessionId, slot: HTMLElement, focus: boolean): void {
   const e = entries.get(id);
   if (!e) return;
+  if (e.el.parentElement !== slot) slot.appendChild(e.el);
   e.fit.fit();
-  e.term.focus();
+  if (focus) e.term.focus();
+}
+
+/** Back to the parking lot when its pane is not on screen. */
+export function detach(id: ipc.SessionId): void {
+  const e = entries.get(id);
+  if (e && e.el.parentElement !== parking) parking.appendChild(e.el);
 }
 
 /** Disposes the view. `kill` also hangs up the shell (tab closed by the user). */
@@ -167,7 +195,7 @@ export function applyConfig(loaded: Loaded): void {
     e.term.options.fontSize = o.fontSize;
     e.term.options.scrollback = o.scrollback;
     e.term.options.theme = o.theme;
-    if (e.el.offsetParent !== null) e.fit.fit();
+    if (e.el.parentElement !== parking) e.fit.fit();
   }
 }
 

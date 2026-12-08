@@ -111,3 +111,15 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .search-status { min-width: 72px; opacity: 0.65; font-variant-numeric: tabular-nums; }
 .search-bar button { font: inherit; color: inherit; background: none; border: 0; border-radius: 4px; padding: 1px 6px; cursor: pointer; opacity: 0.8; }
 .search-bar button:hover, .search-bar button:focus-visible { opacity: 1; background: color-mix(in srgb, var(--fg) 15%, transparent); }
+
+/* Panes: a binary tree of splits; the separator is a 5px hit area drawn as a 1px line. */
+.pane-split { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.pane-split.row { flex-direction: row; }
+.pane-split.col { flex-direction: column; }
+.pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.pane-slot { position: absolute; inset: 0; }
+.pane-slot.focused { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 20%, transparent); }
+.pane-separator { flex: none; background: linear-gradient(color-mix(in srgb, var(--fg) 14%, transparent), color-mix(in srgb, var(--fg) 14%, transparent)) center / 1px 100% no-repeat; }
+.pane-split.row > .pane-separator { width: 5px; cursor: col-resize; }
+.pane-split.col > .pane-separator { height: 5px; cursor: row-resize; background-size: 100% 1px; }
+.pane-separator:hover, .pane-separator:focus-visible { background-color: color-mix(in srgb, var(--fg) 25%, transparent); outline: none; }

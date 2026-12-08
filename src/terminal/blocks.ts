@@ -43,7 +43,8 @@ export interface Block {
 
 export class BlockTracker {
   readonly blocks: Block[] = [];
-  private cwd: string | undefined;
+  /** Last directory reported by the shell (OSC 7); undefined without shell integration. */
+  cwd: string | undefined;
   private nextId = 1;
   private readonly listeners = new Set<(block: Block) => void>();
   private readonly disposables: IDisposable[];

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef } from "react";
+import { Suspense, lazy, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import * as ipc from "./ipc/commands";
@@ -6,7 +6,9 @@ import type { Action } from "./ipc/bindings/Action";
 import type { Loaded } from "./ipc/bindings/Loaded";
 import * as registry from "./terminal/registry";
 import { actionFor } from "./keymap";
-import { sessionOf, useTabs } from "./stores/tabs";
+import { leaves, sessionOf, tabOf, useTabs, type SplitDir } from "./stores/tabs";
+import { buildTree, parseLayout, snapshot } from "./layout";
+import { PaneView } from "./components/PaneView";
 import { useConfig } from "./stores/config";
 import { useAi } from "./stores/ai";
 import { isDark } from "./aiFormat";
@@ -31,17 +33,68 @@ const activeSession = () => {
   return tab ? sessionOf(tab) : undefined;
 };
 
-async function newTab(sessionId?: ipc.SessionId, onFirstOutput?: (chunk: Uint8Array) => void) {
-  const entry = await registry.open(loaded(), sessionId, onFirstOutput);
+/** New shells start where the focused pane is (as in most terminals); HOME when unknown. */
+const focusedCwd = () => registry.get(activeSession() ?? -1)?.blocks.cwd;
+
+async function newTab() {
+  const entry = await registry.open(loaded(), { cwd: focusedCwd() });
   useTabs.getState().add(entry.id, entry.shell);
-  return entry;
 }
 
+async function splitPane(dir: SplitDir) {
+  if (useTabs.getState().active === null) return;
+  const entry = await registry.open(loaded(), { cwd: focusedCwd() });
+  useTabs.getState().split(entry.id, entry.shell, dir);
+}
+
+/** The tab's × closes all its panes. Rust quits the app when the last session is gone. */
 function closeTab(tabId: number) {
   const tab = useTabs.getState().tabs.find((t) => t.id === tabId);
   if (!tab) return;
-  registry.dispose(sessionOf(tab), true); // Rust quits the app when the last session is gone
+  for (const id of leaves(tab.root)) registry.dispose(id, true);
   useTabs.getState().close(tabId);
+}
+
+/** ⌘W: the focused pane, or the tab when it is the last one. */
+function closeFocusedPane() {
+  const id = activeSession();
+  if (id === undefined) return;
+  registry.dispose(id, true);
+  useTabs.getState().closePane(id);
+}
+
+// ---- Layout persistence ----------------------------------------------------------------------------------
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+/** Debounced. Never saves an empty layout: while the app quits, panes close one by one and would erase it. */
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const { tabs, active } = useTabs.getState();
+    if (tabs.length === 0) return;
+    void ipc.stateSave(JSON.stringify(snapshot(tabs, active, (id) => registry.get(id)?.blocks.cwd)));
+  }, 400);
+}
+
+/** Restores the saved layout; the first pane takes the prespawned shell (Rust started it in that pane's cwd). */
+async function restoreLayout(onFirstOutput: (chunk: Uint8Array) => void): Promise<boolean> {
+  const saved = parseLayout(await ipc.stateLoad());
+  if (!saved) return false;
+  let prespawnedUsed = false;
+  const create = async (cwd: string | undefined) => {
+    const entry = prespawnedUsed
+      ? await registry.open(loaded(), { cwd })
+      : await registry.open(loaded(), { sessionId: ipc.PRESPAWNED, onParsed: onFirstOutput });
+    prespawnedUsed = true;
+    return { id: entry.id, title: entry.shell };
+  };
+  const ids = [];
+  for (const tab of saved.tabs) {
+    const { root, titles } = await buildTree(tab.root, create);
+    ids.push(useTabs.getState().addTab(root, titles, tab.name));
+  }
+  const active = ids[saved.active];
+  if (active !== undefined) useTabs.getState().activate(active);
+  return true;
 }
 
 function stepBlock(entry: registry.Entry, delta: 1 | -1) {
@@ -57,7 +110,11 @@ function run(action: Action) {
   const entry = registry.get(activeSession() ?? -1);
   switch (action) {
     case "new_tab": return void newTab();
-    case "close_tab": return tabs.active !== null && closeTab(tabs.active);
+    case "close_tab": return closeFocusedPane();
+    case "split_right": return void splitPane("row");
+    case "split_down": return void splitPane("col");
+    case "focus_next_pane": return tabs.cycleFocus(1);
+    case "focus_prev_pane": return tabs.cycleFocus(-1);
     case "next_tab": return tabs.cycle(1);
     case "prev_tab": return tabs.cycle(-1);
     case "move_tab_left": return tabs.moveActive(-1);
@@ -119,22 +176,13 @@ function applyTheme({ theme }: Loaded) {
 let started = false; // React StrictMode runs effects twice in dev
 
 export function App() {
-  const host = useRef<HTMLDivElement>(null);
-  const active = useTabs((s) => s.active);
+  const activeTab = useTabs((s) => s.tabs.find((t) => t.id === s.active));
   const aiOpen = useAi((s) => s.open);
   const searchOpen = useSearch((s) => s.open);
-  const activeId = useTabs((s) => {
-    const tab = s.tabs.find((t) => t.id === s.active);
-    return tab ? sessionOf(tab) : undefined;
-  });
+  const activeId = activeTab ? sessionOf(activeTab) : undefined;
 
   useEffect(() => {
-    if (activeId !== undefined) registry.show(activeId);
-  }, [active, activeId]);
-
-  useEffect(() => {
-    const el = host.current;
-    if (!el || started) return;
+    if (started) return;
     started = true;
     void (async () => {
       // xterm measures its cell size when a terminal opens: the bundled font must be ready first.
@@ -142,7 +190,7 @@ export function App() {
       const initial = await ipc.configGet();
       useConfig.setState({ loaded: initial });
       applyTheme(initial);
-      registry.init(el, {
+      registry.init({
         onKey: (e) => {
           if (e.type !== "keydown") return true;
           const action = actionFor(e, loaded().keymap);
@@ -152,6 +200,10 @@ export function App() {
           return false;
         },
         onTitle: (id, title) => useTabs.getState().setTitle(id, title),
+        onFocus: (id) => {
+          if (tabOf(useTabs.getState().tabs, id)) useTabs.getState().focusPane(id);
+        },
+        onCwd: scheduleSave,
       });
       await listen<Loaded>("config-changed", ({ payload }) => {
         useConfig.setState({ loaded: payload });
@@ -160,25 +212,31 @@ export function App() {
       });
       await listen("ai-updated", () => void useAi.getState().refresh()); // the status bar is always on screen
       await listen<ipc.SessionId>("session-exited", ({ payload }) => {
-        const tab = useTabs.getState().tabs.find((t) => sessionOf(t) === payload);
         registry.dispose(payload, false);
-        if (tab) useTabs.getState().close(tab.id);
+        useTabs.getState().closePane(payload);
       });
 
       let first = true;
       let firstOutputMs = Promise.resolve(0);
-      const entry = await newTab(ipc.PRESPAWNED, (chunk) => {
+      const onFirstOutput = (chunk: Uint8Array) => {
         if (first) {
           first = false;
           // Wait one frame so the mark lands after the first output is rendered.
           firstOutputMs = new Promise((r) => requestAnimationFrame(() => r(invoke<number>("bench_mark", { label: "first_output_painted" }))));
         }
         onParsed(chunk);
-      });
+      };
+      const benchMode = await invoke<"full" | "smoke" | null>("bench_mode");
+      // The benchmark always measures a single fresh tab.
+      if (benchMode || !(await restoreLayout(onFirstOutput))) {
+        const entry = await registry.open(loaded(), { sessionId: ipc.PRESPAWNED, onParsed: onFirstOutput });
+        useTabs.getState().add(entry.id, entry.shell);
+      }
+      if (!benchMode) useTabs.subscribe(scheduleSave);
       // The bar fills in once the terminal is up (ingest also starts after the first frame).
       setTimeout(() => void useAi.getState().refresh(), 1000);
-      const benchMode = await invoke<"full" | "smoke" | null>("bench_mode");
-      if (benchMode) {
+      const entry = registry.get(ipc.PRESPAWNED);
+      if (benchMode && entry) {
         await new Promise((r) => setTimeout(r, 300));
         await runBench(entry, await firstOutputMs, benchMode);
       }
@@ -190,7 +248,7 @@ export function App() {
       <TabBar onNew={() => void newTab()} onClose={closeTab} />
       <ConfigErrors />
       <div className="workspace">
-        <main ref={host} className="terminals" />
+        <main className="terminals">{activeTab && <PaneView key={activeTab.id} tab={activeTab} />}</main>
         {searchOpen && <SearchBar key={activeId} entry={activeId === undefined ? undefined : registry.get(activeId)} />}
         {/* Overlay: drawn over the terminal so opening it never changes the terminal's size. */}
         {aiOpen && (

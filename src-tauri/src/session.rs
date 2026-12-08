@@ -22,11 +22,11 @@ pub fn install_integration() -> Integration {
     Integration(dir)
 }
 
-/// The user's shell, with the Rudex hooks when `shell.integration` is on.
-pub fn shell(app: &AppHandle) -> rudex_pty::CommandBuilder {
+/// The user's shell in `cwd` (else HOME), with the Rudex hooks when `shell.integration` is on.
+pub fn shell(app: &AppHandle, cwd: Option<&std::path::Path>) -> rudex_pty::CommandBuilder {
     let enabled = app.state::<crate::config::ConfigState>().integration();
     let dir = app.try_state::<Integration>().and_then(|i| i.0.clone());
-    rudex_pty::shell_command(None, dir.as_deref().filter(|_| enabled))
+    rudex_pty::shell_command(cwd, dir.as_deref().filter(|_| enabled))
 }
 
 /// Id of the session spawned before the webview loads (RNF-01).
@@ -116,8 +116,12 @@ pub fn session_create(
     cols: u16,
     rows: u16,
     output: Channel<InvokeResponseBody>,
+    cwd: Option<String>,
 ) -> Result<SessionInfo, String> {
-    let session = Session::spawn(shell(&app), cols, rows).map_err(|e| e.to_string())?;
+    // A restored or inherited cwd may no longer exist: fall back to HOME rather than fail.
+    let cwd = cwd.as_deref().and_then(crate::state::existing_dir);
+    let session =
+        Session::spawn(shell(&app, cwd.as_deref()), cols, rows).map_err(|e| e.to_string())?;
     let id = state.next_id.fetch_add(1, Ordering::Relaxed);
     session.attach(ChannelSink { id, output, app });
     state

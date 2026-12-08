@@ -6,6 +6,7 @@ mod ai;
 mod bench;
 mod config;
 mod session;
+mod state;
 
 use tauri::Manager as _;
 use tauri::webview::PageLoadEvent;
@@ -18,7 +19,13 @@ fn main() {
             config::init(app.handle());
             // Prespawn: the shell starts while the webview is still loading (RNF-01).
             app.manage(session::install_integration());
-            let shell = rudex_session::Session::spawn(session::shell(app.handle()), 80, 24)?;
+            // Prespawn in the first pane's saved directory, so a restored layout needs no `cd` typed into the shell.
+            let cwd = state::load().and_then(|s| state::startup_cwd(&s));
+            let shell = rudex_session::Session::spawn(
+                session::shell(app.handle(), cwd.as_deref()),
+                80,
+                24,
+            )?;
             app.manage(session::Sessions::with_prespawned(shell));
             ai::init(app.handle());
             Ok(())
@@ -33,6 +40,8 @@ fn main() {
             session::session_create,
             session::session_close,
             config::config_get,
+            state::state_load,
+            state::state_save,
             ai::ai_dashboard,
             ai::ai_reindex,
             session::session_write,

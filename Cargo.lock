@@ -2708,6 +2708,7 @@ dependencies = [
  "rudex-pty",
  "rudex-session",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
 ]

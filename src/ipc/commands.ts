@@ -14,8 +14,8 @@ export interface SessionInfo {
 }
 
 export const attach = (id: SessionId, output: Channel<ArrayBuffer>) => invoke<SessionInfo>("session_attach", { id, output });
-export const create = (cols: number, rows: number, output: Channel<ArrayBuffer>) =>
-  invoke<SessionInfo>("session_create", { cols, rows, output });
+export const create = (cols: number, rows: number, output: Channel<ArrayBuffer>, cwd?: string) =>
+  invoke<SessionInfo>("session_create", { cols, rows, output, cwd: cwd ?? null });
 export const close = (id: SessionId) => invoke<null>("session_close", { id });
 export const write = (id: SessionId, data: string) => invoke<null>("session_write", { id, data });
 export const resize = (id: SessionId, cols: number, rows: number) => invoke<null>("session_resize", { id, cols, rows });
@@ -24,3 +24,5 @@ export const openUrl = (url: string) => invoke<null>("open_url", { url });
 export const configGet = () => invoke<Loaded>("config_get");
 export const aiDashboard = () => invoke<Dashboard>("ai_dashboard");
 export const aiReindex = () => invoke<null>("ai_reindex");
+export const stateLoad = () => invoke<string | null>("state_load");
+export const stateSave = (json: string) => invoke<null>("state_save", { json });
