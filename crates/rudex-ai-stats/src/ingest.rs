@@ -247,6 +247,34 @@ pub(crate) mod tests {
         assert_eq!(count(&store), 5);
     }
 
+    /// Performance floor (ignored by default; CI runs it in release). 100 MB takes ~0.1 s on a laptop.
+    #[test]
+    #[ignore = "performance: run with --release -- --ignored"]
+    fn hundred_mb_ingest_stays_fast() {
+        let (_dir, mut store, provider, file) = setup();
+        let pad = "x".repeat(1500);
+        let mut text = String::new();
+        let mut n = 0;
+        while text.len() < 100_000_000 {
+            use std::fmt::Write as _;
+            let _ = writeln!(
+                text,
+                r#"{{"type":"assistant","message":{{"id":"m{n}","model":"claude-opus-5-5","content":"{pad}","usage":{{"input_tokens":5,"output_tokens":100,"cache_read_input_tokens":20000}}}},"requestId":"r{n}","timestamp":"2026-12-01T10:00:00Z","cwd":"/w"}}"#
+            );
+            n += 1;
+        }
+        std::fs::write(&file, &text).unwrap();
+        let start = std::time::Instant::now();
+        let stats = ingest(&mut store, &provider).unwrap();
+        let secs = start.elapsed().as_secs_f64();
+        println!(
+            "{} records from 100 MB in {secs:.2} s (budget 3 s)",
+            stats.new_records
+        );
+        assert_eq!(stats.new_records, n);
+        assert!(secs < 3.0, "100 MB took {secs:.2} s");
+    }
+
     #[test]
     fn reset_then_ingest_gives_the_same_totals() {
         let (_dir, mut store, provider, file) = setup();

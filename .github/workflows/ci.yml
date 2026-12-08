@@ -40,6 +40,8 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build # also produces dist/, which tauri::generate_context! requires
+      - name: Bundle budget (main JS chunk ≤ 750 KB; it is on the startup path, RNF-01)
+        run: node -e "const fs=require('fs');const f=fs.readdirSync('dist/assets').find(n=>/^index-.*\.js$/.test(n));const kb=fs.statSync('dist/assets/'+f).size/1024;console.log(f,kb.toFixed(0)+' KB');if(kb>750)process.exit(1)"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -50,6 +52,59 @@ jobs:
       - run: cargo test --workspace
       - name: TS bindings are up to date (ts-rs writes them during cargo test)
         run: test -z "$(git status --porcelain src/ipc/bindings)" || { git status --porcelain src/ipc/bindings; exit 1; }
+      - name: Performance floors (session throughput, usage ingest)
+        if: runner.os == 'Linux'
+        run: cargo test --release -p rudex-session -p rudex-ai-stats -- --ignored --nocapture
+
+  # The real app, end to end: launch, type, render, fall back from WebGL, read AI usage, exit. Linux also proves
+  # that nothing opens a network connection (RNF-07).
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux system deps (WebKitGTK 4.1, a virtual display, strace)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb strace
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npx tauri build --no-bundle
+      - name: Smoke run (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          RUDEX_BENCH=smoke perl -e 'alarm 180; exec @ARGV' ./target/release/rudex > report.json || true
+          node scripts/check-smoke.mjs report.json 1500
+      - name: Smoke run under strace (Linux, software rendering)
+        if: runner.os == 'Linux'
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          RUDEX_BENCH=smoke xvfb-run -a strace -f -qq -e trace=connect -o strace.txt timeout 180 ./target/release/rudex > report.json || true
+          node scripts/check-smoke.mjs report.json 5000
+      - name: No network connections (RNF-07)
+        if: runner.os == 'Linux'
+        run: |
+          if grep -E 'AF_INET6?' strace.txt; then echo "::error::Rudex opened a network connection"; exit 1; fi
+          echo "connect() calls: $(wc -l < strace.txt), none to AF_INET/AF_INET6"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: smoke-${{ matrix.os }}
+          path: |
+            report.json
+            strace.txt
 
   # Shell integration under popular prompt setups (ADR-0007, risk R6).
   shell-matrix:
