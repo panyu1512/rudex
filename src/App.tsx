@@ -12,6 +12,8 @@ import { useAi } from "./stores/ai";
 import { isDark } from "./aiFormat";
 import { TabBar } from "./components/TabBar";
 import { AiStatusBar } from "./components/AiStatusBar";
+import { SearchBar } from "./components/SearchBar";
+import { useSearch } from "./stores/search";
 import { ConfigErrors } from "./components/ConfigErrors";
 import { onParsed, runBench } from "./bench";
 
@@ -91,6 +93,8 @@ function run(action: Action) {
       void entry.write("\r");
       return;
     }
+    case "find":
+      return useSearch.getState().setOpen(true);
     case "toggle_ai_panel":
       return useAi.getState().toggle();
     case "toggle_block_fold": {
@@ -118,6 +122,7 @@ export function App() {
   const host = useRef<HTMLDivElement>(null);
   const active = useTabs((s) => s.active);
   const aiOpen = useAi((s) => s.open);
+  const searchOpen = useSearch((s) => s.open);
   const activeId = useTabs((s) => {
     const tab = s.tabs.find((t) => t.id === s.active);
     return tab ? sessionOf(tab) : undefined;
@@ -172,9 +177,10 @@ export function App() {
       });
       // The bar fills in once the terminal is up (ingest also starts after the first frame).
       setTimeout(() => void useAi.getState().refresh(), 1000);
-      if (await invoke<boolean>("bench_enabled")) {
+      const benchMode = await invoke<"full" | "smoke" | null>("bench_mode");
+      if (benchMode) {
         await new Promise((r) => setTimeout(r, 300));
-        await runBench(entry, await firstOutputMs);
+        await runBench(entry, await firstOutputMs, benchMode);
       }
     })();
   }, []);
@@ -185,6 +191,7 @@ export function App() {
       <ConfigErrors />
       <div className="workspace">
         <main ref={host} className="terminals" />
+        {searchOpen && <SearchBar key={activeId} entry={activeId === undefined ? undefined : registry.get(activeId)} />}
         {/* Overlay: drawn over the terminal so opening it never changes the terminal's size. */}
         {aiOpen && (
           <Suspense fallback={null}>

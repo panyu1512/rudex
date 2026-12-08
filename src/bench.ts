@@ -85,19 +85,24 @@ async function maxFrameGap<T>(work: () => Promise<T>): Promise<[T, number]> {
 
 const round = (n: number) => Math.round(n * 10) / 10;
 
-export async function runBench(t: MountedTerminal, firstOutputMs: number): Promise<void> {
+export type BenchMode = "full" | "smoke";
+
+/** `smoke` (CI): a short functional pass, without the 100 MiB flood that software rendering would crawl through. */
+export async function runBench(t: MountedTerminal, firstOutputMs: number, mode: BenchMode): Promise<void> {
   await sleep(1500); // let the prompt (and any rc-file work) settle
 
   // 1. Keystroke → echo painted. Excludes OS input and compositor latency (needs a camera to measure).
   const samples: number[] = [];
   const parsed: number[] = [];
-  for (let i = 0; i < 220; i++) {
+  const keys = mode === "smoke" ? 25 : 220;
+  const warmup = mode === "smoke" ? 5 : 20;
+  for (let i = 0; i < keys; i++) {
     await sleep(Math.random() * 17); // random phase vs. the display refresh, like real typing
     const t0 = performance.now();
     const painted = nextPaint();
     await t.write("x");
     const [p1, t1] = await painted;
-    if (i >= 20) {
+    if (i >= warmup) {
       // first 20 are warm-up
       samples.push(t1 - t0);
       parsed.push(p1 - t0);
@@ -109,34 +114,40 @@ export async function runBench(t: MountedTerminal, firstOutputMs: number): Promi
   samples.sort((a, b) => a - b);
   parsed.sort((a, b) => a - b);
 
-  // 2. Throughput: 100 MiB through the whole pipeline.
-  await t.write("clear\r");
-  await sleep(500);
-  let bytes = 0;
-  const off = listen((_, n) => (bytes += n));
-  const t0 = performance.now();
-  const [done, floodGap] = await maxFrameGap(async () => {
-    await t.write("yes 'Rudex throughput 0123456789 abcdefghijklmnopqrstuvwxyz' | head -c 104857600; echo __TP\"\"DONE__\r");
-    return waitForText("__TPDONE__");
-  });
-  off();
-  const seconds = (done - t0) / 1000;
+  let throughput: { mib: number; seconds: number; mibPerSec: number; maxFrameGapMs: number; xtermOnlyMiBps: number } | null = null;
+  let ctrlCUnderFloodMs: number | null = null;
+  if (mode === "full") {
+    // 2. Throughput: 100 MiB through the whole pipeline.
+    await t.write("clear\r");
+    await sleep(500);
+    let bytes = 0;
+    const off = listen((_, n) => (bytes += n));
+    const t0 = performance.now();
+    const [done, floodGap] = await maxFrameGap(async () => {
+      await t.write("yes 'Rudex throughput 0123456789 abcdefghijklmnopqrstuvwxyz' | head -c 104857600; echo __TP\"\"DONE__\r");
+      return waitForText("__TPDONE__");
+    });
+    off();
+    const seconds = (done - t0) / 1000;
 
-  // 2b. xterm.js alone (no PTY, no IPC): the parse+render ceiling inside this webview.
-  const line = "Rudex throughput 0123456789 abcdefghijklmnopqrstuvwxyz\r\n";
-  const chunk = line.repeat(Math.ceil(1048576 / line.length));
-  const x0 = performance.now();
-  for (let i = 0; i < 20; i++) await new Promise<void>((r) => t.term.write(chunk, r));
-  const xtermOnlyMiBps = (20 * chunk.length) / 1048576 / ((performance.now() - x0) / 1000);
+    // 2b. xterm.js alone (no PTY, no IPC): the parse+render ceiling inside this webview.
+    const line = "Rudex throughput 0123456789 abcdefghijklmnopqrstuvwxyz\r\n";
+    const chunk = line.repeat(Math.ceil(1048576 / line.length));
+    const x0 = performance.now();
+    for (let i = 0; i < 20; i++) await new Promise<void>((r) => t.term.write(chunk, r));
+    const xtermOnlyMiBps = (20 * chunk.length) / 1048576 / ((performance.now() - x0) / 1000);
 
-  // 3. Ctrl+C while flooding: time until the shell answers again.
-  await t.write("yes\r");
-  await sleep(2000);
-  const c0 = performance.now();
-  const ctrlc = waitForText("__CTRLC__");
-  await t.write("\x03");
-  await t.write("echo __CT\"\"RLC__\r");
-  const ctrlcMs = (await ctrlc) - c0;
+    // 3. Ctrl+C while flooding: time until the shell answers again.
+    await t.write("yes\r");
+    await sleep(2000);
+    const c0 = performance.now();
+    const ctrlc = waitForText("__CTRLC__");
+    await t.write("\x03");
+    await t.write("echo __CT\"\"RLC__\r");
+    const ctrlcMs = (await ctrlc) - c0;
+    throughput = { mib: round(bytes / 1048576), seconds: round(seconds), mibPerSec: round(bytes / 1048576 / seconds), maxFrameGapMs: round(floodGap), xtermOnlyMiBps: round(xtermOnlyMiBps) };
+    ctrlCUnderFloodMs = round(ctrlcMs);
+  }
 
   // 4. WebGL context loss → DOM renderer, and output still paints.
   const rendererBefore = t.renderer();
@@ -150,7 +161,8 @@ export async function runBench(t: MountedTerminal, firstOutputMs: number): Promi
   );
   await t.write("echo __FALL\"\"BACK__\r");
   const fallbackPainted = await fallback;
-  const fallbackOk = rendererBefore === "webgl" && t.renderer() === "dom" && fallbackPainted;
+  // null: WebGL was never in use (e.g. a CI VM without a GPU), so there was nothing to fall back from.
+  const fallbackOk = rendererBefore === "webgl" ? t.renderer() === "dom" && fallbackPainted : null;
 
   // 5. AI usage pipeline end to end (ingest → SQLite → IPC): counts only.
   const ai = await invoke<Dashboard>("ai_dashboard").then(
@@ -159,13 +171,14 @@ export async function runBench(t: MountedTerminal, firstOutputMs: number): Promi
   );
 
   const report = {
+    mode,
     renderer: rendererBefore,
     userAgent: navigator.userAgent,
     startupFirstOutputPaintedMs: round(firstOutputMs),
     keyEchoParsedMs: { p50: round(percentile(parsed, 50)), p95: round(percentile(parsed, 95)) },
     keyEchoMs: { n: samples.length, p50: round(percentile(samples, 50)), p95: round(percentile(samples, 95)), max: round(samples.at(-1) ?? Number.NaN) },
-    throughput: { mib: round(bytes / 1048576), seconds: round(seconds), mibPerSec: round(bytes / 1048576 / seconds), maxFrameGapMs: round(floodGap), xtermOnlyMiBps: round(xtermOnlyMiBps) },
-    ctrlCUnderFloodMs: round(ctrlcMs),
+    throughput,
+    ctrlCUnderFloodMs,
     webglLossFallbackOk: fallbackOk,
     pageErrors,
     fontLoaded: document.fonts.check('13px "Geist Mono"'),

@@ -102,3 +102,12 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .ai-foot { padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--fg) 10%, transparent); }
 .ai-foot button { margin-top: 6px; }
 @media (forced-colors: active) { .ai-bar { background: CanvasText; } }
+
+/* Find box: overlay at the top right of the terminal (no reflow). */
+.search-bar { position: absolute; top: 8px; right: 18px; z-index: 15; display: flex; align-items: center; gap: 6px;
+  padding: 4px 6px; background: var(--bg); border: 1px solid color-mix(in srgb, var(--fg) 20%, transparent);
+  border-radius: 6px; box-shadow: 0 4px 12px rgb(0 0 0 / 30%); font: 13px var(--ui-font); }
+.search-bar input { width: 200px; font: inherit; color: inherit; background: transparent; border: 0; outline: none; }
+.search-status { min-width: 72px; opacity: 0.65; font-variant-numeric: tabular-nums; }
+.search-bar button { font: inherit; color: inherit; background: none; border: 0; border-radius: 4px; padding: 1px 6px; cursor: pointer; opacity: 0.8; }
+.search-bar button:hover, .search-bar button:focus-visible { opacity: 1; background: color-mix(in srgb, var(--fg) 15%, transparent); }

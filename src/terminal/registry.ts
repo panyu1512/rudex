@@ -4,12 +4,23 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
+import { SearchAddon } from "@xterm/addon-search";
 import { Channel } from "@tauri-apps/api/core";
 import "@xterm/xterm/css/xterm.css";
 import * as ipc from "../ipc/commands";
 import type { Loaded } from "../ipc/bindings/Loaded";
 import { type Block, BlockTracker } from "./blocks";
 import { type BlockView, decorateBlocks } from "./blockDecorations";
+import { sanitizeTitle } from "./sanitize";
+import { useSearch } from "../stores/search";
+
+/** Match highlighting for the search box (overview-ruler colors are required by the addon). */
+export const SEARCH_DECORATIONS = {
+  matchBackground: "#e5c07b55",
+  activeMatchBackground: "#e5c07b",
+  matchOverviewRuler: "#e5c07b",
+  activeMatchColorOverviewRuler: "#d19a66",
+};
 
 export interface Entry {
   id: ipc.SessionId;
@@ -20,6 +31,7 @@ export interface Entry {
   fit: FitAddon;
   el: HTMLElement;
   blocks: BlockTracker;
+  search: SearchAddon;
   blockView: BlockView;
   /** Block picked with the gutter or prev/next; block actions fall back to the last finished one. */
   selected?: Block;
@@ -51,10 +63,20 @@ export async function open(loaded: Loaded, sessionId?: ipc.SessionId, onParsed?:
   el.className = "terminal";
   host.appendChild(el);
 
-  const term = new Terminal({ ...options(loaded), allowProposedApi: true }); // decorations are a proposed API
+  const term = new Terminal({
+    ...options(loaded),
+    allowProposedApi: true, // decorations are a proposed API
+    // OSC 8 hyperlinks: through Rust, which opens only http(s). xterm's default would window.open() anything.
+    linkHandler: { activate: (_event, uri) => void ipc.openUrl(uri) },
+  });
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.loadAddon(new WebLinksAddon((_event, uri) => void ipc.openUrl(uri)));
+  const search = new SearchAddon();
+  term.loadAddon(search);
+  search.onDidChangeResults(({ resultIndex, resultCount }) =>
+    useSearch.setState({ result: { index: resultIndex + 1, count: resultCount } }),
+  );
   term.open(el);
   let renderer: "webgl" | "dom" = "dom";
   try {
@@ -88,14 +110,14 @@ export async function open(loaded: Loaded, sessionId?: ipc.SessionId, onParsed?:
   };
   term.onData((data) => void write(data));
   term.onResize(({ cols, rows }) => void ipc.resize(id, cols, rows));
-  term.onTitleChange((title) => onTitle(id, title));
+  term.onTitleChange((title) => onTitle(id, sanitizeTitle(title)));
   if (sessionId !== undefined) void ipc.resize(id, term.cols, term.rows); // prespawned at 80x24; SIGWINCH redraws
   new ResizeObserver(() => {
     if (el.offsetParent !== null) fit.fit(); // hidden tabs have no size; they fit when shown
   }).observe(el);
 
   const blocks = new BlockTracker(term);
-  const entry: Entry = { id, shell: info.shell, term, renderer: () => renderer, write, fit, el, blocks, blockView: { toggleFold: () => {}, dispose: () => {} } };
+  const entry: Entry = { id, shell: info.shell, term, renderer: () => renderer, write, fit, el, blocks, search, blockView: { toggleFold: () => {}, dispose: () => {} } };
   entry.blockView = decorateBlocks(term, blocks, (b) => selectBlock(entry, b));
   entries.set(id, entry);
   return entry;

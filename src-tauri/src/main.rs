@@ -39,7 +39,7 @@ fn main() {
             session::session_resize,
             session::session_ack,
             session::open_url,
-            bench::bench_enabled,
+            bench::bench_mode,
             bench::bench_mark,
             bench::bench_report,
         ])
