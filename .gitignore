@@ -2,3 +2,9 @@
 .agents/
 .claude/
 skills-lock.json
+
+# Build output
+target/
+node_modules/
+dist/
+src-tauri/gen/
