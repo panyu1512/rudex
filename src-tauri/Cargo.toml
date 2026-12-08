@@ -18,6 +18,8 @@ tauri.workspace = true
 rudex-pty.workspace = true
 rudex-session.workspace = true
 rudex-config.workspace = true
+rudex-ai-stats.workspace = true
+notify.workspace = true
 serde.workspace = true
 
 [lints]

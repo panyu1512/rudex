@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(clippy::needless_pass_by_value)] // #[tauri::command] receives State, AppHandle and args by value
 
+mod ai;
 mod bench;
 mod config;
 mod session;
@@ -19,6 +20,7 @@ fn main() {
             app.manage(session::install_integration());
             let shell = rudex_session::Session::spawn(session::shell(app.handle()), 80, 24)?;
             app.manage(session::Sessions::with_prespawned(shell));
+            ai::init(app.handle());
             Ok(())
         })
         .on_page_load(|_, payload| {
@@ -31,6 +33,8 @@ fn main() {
             session::session_create,
             session::session_close,
             config::config_get,
+            ai::ai_dashboard,
+            ai::ai_reindex,
             session::session_write,
             session::session_resize,
             session::session_ack,
