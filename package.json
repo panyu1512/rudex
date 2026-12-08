@@ -4,14 +4,17 @@
   "version": "0.0.0",
   "type": "module",
   "license": "MIT OR Apache-2.0",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "bench": "tauri build --no-bundle && RUDEX_BENCH=1 ./target/release/rudex"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

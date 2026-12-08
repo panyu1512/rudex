@@ -1,0 +1,160 @@
+// F0 spike: automated benchmark (docs/bench/f0.md). Runs only when the app starts with RUDEX_BENCH=1.
+import { invoke } from "@tauri-apps/api/core";
+import type { MountedTerminal } from "./terminal/registry";
+
+type Listener = (text: string, bytes: number, parsedAt: number) => void;
+const listeners = new Set<Listener>();
+const decoder = new TextDecoder();
+
+/** Called after xterm parsed a chunk; listeners fire in the next frame, after xterm's own render callback. */
+export function onParsed(chunk: Uint8Array): void {
+  const parsedAt = performance.now();
+  const text = decoder.decode(chunk, { stream: true });
+  requestAnimationFrame(() => {
+    for (const l of listeners) l(text, chunk.length, parsedAt);
+  });
+}
+
+function listen(l: Listener): () => void {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Resolves with [parsed, painted] timestamps of the next output chunk. */
+function nextPaint(): Promise<[number, number]> {
+  return new Promise((resolve) => {
+    const off = listen((_text, _n, parsedAt) => {
+      off();
+      resolve([parsedAt, performance.now()]);
+    });
+  });
+}
+
+/** Resolves with the time the marker was painted. Markers are typed as `A""B` so the echoed command never matches. */
+function waitForText(marker: string, timeoutMs = 120_000): Promise<number> {
+  return new Promise((resolve, reject) => {
+    let tail = "";
+    const timer = setTimeout(() => {
+      off();
+      reject(new Error(`timeout waiting for ${marker}`));
+    }, timeoutMs);
+    const off = listen((text) => {
+      tail += text;
+      if (tail.includes(marker)) {
+        clearTimeout(timer);
+        off();
+        resolve(performance.now());
+      } else {
+        tail = tail.slice(-marker.length);
+      }
+    });
+  });
+}
+
+export function percentile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return Number.NaN;
+  const i = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);
+  return sorted[Math.max(0, i)] ?? Number.NaN;
+}
+
+/** Longest gap between animation frames while `work` runs: a proxy for UI jank. */
+async function maxFrameGap<T>(work: () => Promise<T>): Promise<[T, number]> {
+  let running = true;
+  let last = performance.now();
+  let worst = 0;
+  const tick = (now: number) => {
+    worst = Math.max(worst, now - last);
+    last = now;
+    if (running) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  try {
+    return [await work(), worst];
+  } finally {
+    running = false;
+  }
+}
+
+const round = (n: number) => Math.round(n * 10) / 10;
+
+export async function runBench(t: MountedTerminal, firstOutputMs: number): Promise<void> {
+  await sleep(1500); // let the prompt (and any rc-file work) settle
+
+  // 1. Keystroke → echo painted. Excludes OS input and compositor latency (needs a camera to measure).
+  const samples: number[] = [];
+  const parsed: number[] = [];
+  for (let i = 0; i < 220; i++) {
+    await sleep(Math.random() * 17); // random phase vs. the display refresh, like real typing
+    const t0 = performance.now();
+    const painted = nextPaint();
+    await t.write("x");
+    const [p1, t1] = await painted;
+    if (i >= 20) {
+      // first 20 are warm-up
+      samples.push(t1 - t0);
+      parsed.push(p1 - t0);
+    }
+    const erased = nextPaint();
+    await t.write("\x7f");
+    await erased;
+  }
+  samples.sort((a, b) => a - b);
+  parsed.sort((a, b) => a - b);
+
+  // 2. Throughput: 100 MiB through the whole pipeline.
+  await t.write("clear\r");
+  await sleep(500);
+  let bytes = 0;
+  const off = listen((_, n) => (bytes += n));
+  const t0 = performance.now();
+  const [done, floodGap] = await maxFrameGap(async () => {
+    await t.write("yes 'Rudex throughput 0123456789 abcdefghijklmnopqrstuvwxyz' | head -c 104857600; echo __TP\"\"DONE__\r");
+    return waitForText("__TPDONE__");
+  });
+  off();
+  const seconds = (done - t0) / 1000;
+
+  // 2b. xterm.js alone (no PTY, no IPC): the parse+render ceiling inside this webview.
+  const line = "Rudex throughput 0123456789 abcdefghijklmnopqrstuvwxyz\r\n";
+  const chunk = line.repeat(Math.ceil(1048576 / line.length));
+  const x0 = performance.now();
+  for (let i = 0; i < 20; i++) await new Promise<void>((r) => t.term.write(chunk, r));
+  const xtermOnlyMiBps = (20 * chunk.length) / 1048576 / ((performance.now() - x0) / 1000);
+
+  // 3. Ctrl+C while flooding: time until the shell answers again.
+  await t.write("yes\r");
+  await sleep(2000);
+  const c0 = performance.now();
+  const ctrlc = waitForText("__CTRLC__");
+  await t.write("\x03");
+  await t.write("echo __CT\"\"RLC__\r");
+  const ctrlcMs = (await ctrlc) - c0;
+
+  // 4. WebGL context loss → DOM renderer, and output still paints.
+  const rendererBefore = t.renderer();
+  const canvases = [...(t.term.element?.querySelectorAll("canvas") ?? [])];
+  const gl = canvases.map((c) => c.getContext("webgl2")).find((ctx) => ctx !== null);
+  gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  await sleep(3500); // xterm waits 3 s for a context restore before firing onContextLoss
+  const fallback = waitForText("__FALLBACK__", 5000).then(
+    () => true,
+    () => false,
+  );
+  await t.write("echo __FALL\"\"BACK__\r");
+  const fallbackPainted = await fallback;
+  const fallbackOk = rendererBefore === "webgl" && t.renderer() === "dom" && fallbackPainted;
+
+  const report = {
+    renderer: rendererBefore,
+    userAgent: navigator.userAgent,
+    startupFirstOutputPaintedMs: round(firstOutputMs),
+    keyEchoParsedMs: { p50: round(percentile(parsed, 50)), p95: round(percentile(parsed, 95)) },
+    keyEchoMs: { n: samples.length, p50: round(percentile(samples, 50)), p95: round(percentile(samples, 95)), max: round(samples.at(-1) ?? Number.NaN) },
+    throughput: { mib: round(bytes / 1048576), seconds: round(seconds), mibPerSec: round(bytes / 1048576 / seconds), maxFrameGapMs: round(floodGap), xtermOnlyMiBps: round(xtermOnlyMiBps) },
+    ctrlCUnderFloodMs: round(ctrlcMs),
+    webglLossFallbackOk: fallbackOk,
+  };
+  await invoke("bench_report", { report: JSON.stringify(report) });
+}
