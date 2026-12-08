@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { Suspense, lazy, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import * as ipc from "./ipc/commands";
@@ -8,9 +8,14 @@ import * as registry from "./terminal/registry";
 import { actionFor } from "./keymap";
 import { sessionOf, useTabs } from "./stores/tabs";
 import { useConfig } from "./stores/config";
+import { useAi } from "./stores/ai";
+import { isDark } from "./aiFormat";
 import { TabBar } from "./components/TabBar";
+import { AiStatusBar } from "./components/AiStatusBar";
 import { ConfigErrors } from "./components/ConfigErrors";
 import { onParsed, runBench } from "./bench";
+
+const AiPanel = lazy(() => import("./components/AiPanel")); // off the startup path (RNF-01)
 
 const loaded = (): Loaded => {
   const l = useConfig.getState().loaded;
@@ -86,6 +91,8 @@ function run(action: Action) {
       void entry.write("\r");
       return;
     }
+    case "toggle_ai_panel":
+      return useAi.getState().toggle();
     case "toggle_block_fold": {
       const b = entry && registry.targetBlock(entry);
       if (entry && b) entry.blockView.toggleFold(b);
@@ -101,6 +108,8 @@ function applyTheme({ theme }: Loaded) {
   root.setProperty("--theme-foreground", theme.foreground);
   root.setProperty("--theme-green", theme.green);
   root.setProperty("--theme-red", theme.red);
+  // Chart color validated for contrast on each surface (not the user's theme blue).
+  root.setProperty("--chart-bar", isDark(theme.background) ? "#4f9de6" : "#2f6fd6");
 }
 
 let started = false; // React StrictMode runs effects twice in dev
@@ -108,6 +117,7 @@ let started = false; // React StrictMode runs effects twice in dev
 export function App() {
   const host = useRef<HTMLDivElement>(null);
   const active = useTabs((s) => s.active);
+  const aiOpen = useAi((s) => s.open);
   const activeId = useTabs((s) => {
     const tab = s.tabs.find((t) => t.id === s.active);
     return tab ? sessionOf(tab) : undefined;
@@ -122,6 +132,8 @@ export function App() {
     if (!el || started) return;
     started = true;
     void (async () => {
+      // xterm measures its cell size when a terminal opens: the bundled font must be ready first.
+      await document.fonts.load('13px "Geist Mono"');
       const initial = await ipc.configGet();
       useConfig.setState({ loaded: initial });
       applyTheme(initial);
@@ -141,6 +153,7 @@ export function App() {
         applyTheme(payload);
         registry.applyConfig(payload);
       });
+      await listen("ai-updated", () => void useAi.getState().refresh()); // the status bar is always on screen
       await listen<ipc.SessionId>("session-exited", ({ payload }) => {
         const tab = useTabs.getState().tabs.find((t) => sessionOf(t) === payload);
         registry.dispose(payload, false);
@@ -157,6 +170,8 @@ export function App() {
         }
         onParsed(chunk);
       });
+      // The bar fills in once the terminal is up (ingest also starts after the first frame).
+      setTimeout(() => void useAi.getState().refresh(), 1000);
       if (await invoke<boolean>("bench_enabled")) {
         await new Promise((r) => setTimeout(r, 300));
         await runBench(entry, await firstOutputMs);
@@ -168,7 +183,16 @@ export function App() {
     <div className="app">
       <TabBar onNew={() => void newTab()} onClose={closeTab} />
       <ConfigErrors />
-      <main ref={host} className="terminals" />
+      <div className="workspace">
+        <main ref={host} className="terminals" />
+        {/* Overlay: drawn over the terminal so opening it never changes the terminal's size. */}
+        {aiOpen && (
+          <Suspense fallback={null}>
+            <AiPanel />
+          </Suspense>
+        )}
+      </div>
+      <AiStatusBar />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 // F0 spike: automated benchmark (docs/bench/f0.md). Runs only when the app starts with RUDEX_BENCH=1.
 import { invoke } from "@tauri-apps/api/core";
 import type { Entry as MountedTerminal } from "./terminal/registry";
+import type { Dashboard } from "./ipc/bindings/Dashboard";
 
 type Listener = (text: string, bytes: number, parsedAt: number) => void;
 
@@ -151,6 +152,12 @@ export async function runBench(t: MountedTerminal, firstOutputMs: number): Promi
   const fallbackPainted = await fallback;
   const fallbackOk = rendererBefore === "webgl" && t.renderer() === "dom" && fallbackPainted;
 
+  // 5. AI usage pipeline end to end (ingest → SQLite → IPC): counts only.
+  const ai = await invoke<Dashboard>("ai_dashboard").then(
+    (d) => ({ records: d.status.records, files: d.status.files, unrecognized: d.status.unrecognized }),
+    (e: unknown) => ({ error: String(e) }),
+  );
+
   const report = {
     renderer: rendererBefore,
     userAgent: navigator.userAgent,
@@ -161,6 +168,9 @@ export async function runBench(t: MountedTerminal, firstOutputMs: number): Promi
     ctrlCUnderFloodMs: round(ctrlcMs),
     webglLossFallbackOk: fallbackOk,
     pageErrors,
+    fontLoaded: document.fonts.check('13px "Geist Mono"'),
+    terminalFont: t.term.options.fontFamily,
+    ai,
   };
   await invoke("bench_report", { report: JSON.stringify(report) });
 }

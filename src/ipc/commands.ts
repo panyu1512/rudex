@@ -2,6 +2,7 @@
 // Payload types come from ts-rs (src/ipc/bindings); the commands themselves are hand-written because the raw
 // output channel cannot be described by the generators (ADR-0004).
 import { type Channel, invoke } from "@tauri-apps/api/core";
+import type { Dashboard } from "./bindings/Dashboard";
 import type { Loaded } from "./bindings/Loaded";
 
 export type SessionId = number;
@@ -21,3 +22,5 @@ export const resize = (id: SessionId, cols: number, rows: number) => invoke<null
 export const ack = (id: SessionId, bytes: number) => invoke<null>("session_ack", { id, bytes });
 export const openUrl = (url: string) => invoke<null>("open_url", { url });
 export const configGet = () => invoke<Loaded>("config_get");
+export const aiDashboard = () => invoke<Dashboard>("ai_dashboard");
+export const aiReindex = () => invoke<null>("ai_reindex");
