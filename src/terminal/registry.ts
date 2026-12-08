@@ -8,6 +8,8 @@ import { Channel } from "@tauri-apps/api/core";
 import "@xterm/xterm/css/xterm.css";
 import * as ipc from "../ipc/commands";
 import type { Loaded } from "../ipc/bindings/Loaded";
+import { type Block, BlockTracker } from "./blocks";
+import { type BlockView, decorateBlocks } from "./blockDecorations";
 
 export interface Entry {
   id: ipc.SessionId;
@@ -17,6 +19,10 @@ export interface Entry {
   write: (data: string) => Promise<void>;
   fit: FitAddon;
   el: HTMLElement;
+  blocks: BlockTracker;
+  blockView: BlockView;
+  /** Block picked with the gutter or prev/next; block actions fall back to the last finished one. */
+  selected?: Block;
 }
 
 interface Hooks {
@@ -45,7 +51,7 @@ export async function open(loaded: Loaded, sessionId?: ipc.SessionId, onParsed?:
   el.className = "terminal";
   host.appendChild(el);
 
-  const term = new Terminal(options(loaded));
+  const term = new Terminal({ ...options(loaded), allowProposedApi: true }); // decorations are a proposed API
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.loadAddon(new WebLinksAddon((_event, uri) => void ipc.openUrl(uri)));
@@ -88,9 +94,29 @@ export async function open(loaded: Loaded, sessionId?: ipc.SessionId, onParsed?:
     if (el.offsetParent !== null) fit.fit(); // hidden tabs have no size; they fit when shown
   }).observe(el);
 
-  const entry: Entry = { id, shell: info.shell, term, renderer: () => renderer, write, fit, el };
+  const blocks = new BlockTracker(term);
+  const entry: Entry = { id, shell: info.shell, term, renderer: () => renderer, write, fit, el, blocks, blockView: { toggleFold: () => {}, dispose: () => {} } };
+  entry.blockView = decorateBlocks(term, blocks, (b) => selectBlock(entry, b));
   entries.set(id, entry);
   return entry;
+}
+
+/** Highlights a block (selection doubles as the highlight and makes ⌘C work) and scrolls to it. */
+export function selectBlock(entry: Entry, block: Block): void {
+  const range = entry.blocks.range(block);
+  if (!range) return;
+  entry.selected = block;
+  entry.term.selectLines(range.start, range.end);
+  entry.term.scrollToLine(Math.max(0, range.start - 1));
+}
+
+/** Blocks still on screen or in the scrollback, oldest first. */
+export const visibleBlocks = (entry: Entry) => entry.blocks.blocks.filter((b) => b.state !== "abandoned" && !b.truncated);
+
+/** The selected block, else the last finished one. */
+export function targetBlock(entry: Entry): Block | undefined {
+  if (entry.selected && !entry.selected.truncated) return entry.selected;
+  return visibleBlocks(entry).findLast((b) => b.state === "finished");
 }
 
 /** Shows one terminal, hides the rest. */

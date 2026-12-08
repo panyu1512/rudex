@@ -37,6 +37,14 @@ function closeTab(tabId: number) {
   useTabs.getState().close(tabId);
 }
 
+function stepBlock(entry: registry.Entry, delta: 1 | -1) {
+  const blocks = registry.visibleBlocks(entry);
+  if (blocks.length === 0) return;
+  const current = entry.selected ? blocks.indexOf(entry.selected) : blocks.length;
+  const next = blocks[Math.min(blocks.length - 1, Math.max(0, (current < 0 ? blocks.length : current) + delta))];
+  if (next) registry.selectBlock(entry, next);
+}
+
 function run(action: Action) {
   const tabs = useTabs.getState();
   const entry = registry.get(activeSession() ?? -1);
@@ -57,6 +65,32 @@ function run(action: Action) {
     case "paste":
       void navigator.clipboard.readText().then((text) => entry?.term.paste(text)); // paste() keeps bracketed paste
       return;
+    case "prev_block":
+    case "next_block":
+      return entry && stepBlock(entry, action === "next_block" ? 1 : -1);
+    case "copy_block_command": {
+      const b = entry && registry.targetBlock(entry);
+      if (b?.command) void navigator.clipboard.writeText(b.command);
+      return;
+    }
+    case "copy_block_output": {
+      const b = entry && registry.targetBlock(entry);
+      if (entry && b && !b.usedAltScreen) void navigator.clipboard.writeText(entry.blocks.outputText(b));
+      return;
+    }
+    case "rerun_block": {
+      const b = entry && registry.targetBlock(entry);
+      const busy = entry?.blocks.blocks.at(-1)?.state === "running";
+      if (!entry || !b?.command || busy) return;
+      entry.term.paste(b.command); // bracketed paste keeps multi-line commands in one edit buffer
+      void entry.write("\r");
+      return;
+    }
+    case "toggle_block_fold": {
+      const b = entry && registry.targetBlock(entry);
+      if (entry && b) entry.blockView.toggleFold(b);
+      return;
+    }
   }
 }
 
@@ -65,6 +99,8 @@ function applyTheme({ theme }: Loaded) {
   const root = document.documentElement.style;
   root.setProperty("--theme-background", theme.background);
   root.setProperty("--theme-foreground", theme.foreground);
+  root.setProperty("--theme-green", theme.green);
+  root.setProperty("--theme-red", theme.red);
 }
 
 let started = false; // React StrictMode runs effects twice in dev

@@ -24,3 +24,12 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 
 .terminals { position: relative; flex: 1; min-height: 0; }
 .terminal { position: absolute; inset: 0; padding: 6px; }
+
+/* Command blocks (terminal/blockDecorations.ts). Gutter sits in the .terminal padding, left of column 0. */
+.xterm .xterm-decoration.block-gutter { left: -5px !important; width: 3px !important; border-radius: 2px; cursor: pointer;
+  background: color-mix(in srgb, var(--fg) 35%, transparent); }
+.xterm .xterm-decoration.block-gutter[data-status="ok"] { background: var(--theme-green, #98c379); }
+.xterm .xterm-decoration.block-gutter[data-status="error"] { background: var(--theme-red, #e06c75); }
+.xterm .xterm-decoration.block-gutter:hover { width: 5px !important; }
+.xterm .xterm-decoration.block-fold { width: 100% !important; background: var(--bg); color: var(--fg); opacity: 0.85;
+  cursor: pointer; font: 12px -apple-system, system-ui, sans-serif; padding-left: 4px; box-sizing: border-box; }
