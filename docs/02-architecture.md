@@ -297,5 +297,13 @@ Modo WAL. Migraciones con `rusqlite_migration`. La BD es una **caché reconstrui
 | 0006 | Almacenamiento: SQLite (caché) + TOML (config) | [adr/0006-storage.md](adr/0006-storage.md) |
 | 0007 | Shell integration: scripts embebidos e inyección por env | [adr/0007-shell-integration.md](adr/0007-shell-integration.md) |
 
-## 9. Fuera de alcance (explícito)
+## 9. Desviaciones aplicadas al implementar
+| Fase | Desviación | Motivo |
+|------|------------|--------|
+| F1 | `rudex-pty` sin trait `PtyBackend`: funciones sobre portable-pty | Hay un solo backend; el trait llega si aparece un segundo. |
+| F1 | `rudex-term` sin codec de frames todavía | En F1 solo viajan bytes de salida; el framing llega en F3 con los eventos de bloque. |
+| F1 | Sin tauri-specta: wrappers TS a mano en `src/ipc/commands.ts` | tauri-specta no tipa el canal binario y en F1 solo hay 5 comandos con argumentos primitivos. Entra en F2 con los DTOs de config. |
+| F1 | Shell que termina → la app se cierra | Ventana única; en F2 se cerrará la pestaña. |
+
+## 10. Fuera de alcance (explícito)
 Bloques tipo tarjeta y editor de input propio · Windows/ConPTY · proveedores remotos o APIs · sync entre máquinas · bloques sobre ssh (sin integración remota se degrada a RF-05) · renderer nativo (wgpu) · updater dentro de la app (por la regla de "sin red") · restaurar el scrollback.

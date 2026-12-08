@@ -36,7 +36,7 @@ Criterios de aceptación (go/no-go):
 - **No-go** → se reabre el ADR-0001 (la alternativa es un renderer propio con `alacritty_terminal`) antes de pasar a F1.
 
 ## F1 — Terminal mínimo (`v0.1`) · L
-Crates: `rudex-pty`, `rudex-term` (solo el framing, sin OSC), `rudex-session` y `src-tauri`. Frontend: `TerminalRegistry` y una sola vista.
+Crates: `rudex-pty`, `rudex-session` y `src-tauri` (`rudex-term` y tauri-specta se aplazan; ver el §9 de la arquitectura). Frontend: `TerminalRegistry` y una sola vista.
 
 Criterios de aceptación:
 - Abre el shell de login del usuario (`$SHELL`) con `TERM=xterm-256color` y `COLORTERM=truecolor`.
@@ -44,7 +44,7 @@ Criterios de aceptación:
 - Copiar y pegar (bracketed paste), URLs clicables y zoom de fuente.
 - Al cerrar la ventana el hijo recibe SIGHUP y no quedan procesos zombi (test de integración).
 - Sesión pre-lanzada (*prespawn*): se mantienen las cifras de arranque de F0.
-- CI en macOS y Linux en verde: `fmt`, `clippy -D warnings`, `cargo test`, `tsc --noEmit`, `eslint`, `vitest` y la comprobación de que los bindings están al día.
+- CI en macOS y Linux en verde: `fmt`, `clippy -D warnings`, `cargo test`, `tsc --noEmit`, `eslint`, `vitest` (la comprobación de bindings llega con tauri-specta en F2).
 
 ## F2 — Pestañas + configuración (`v0.2`) · M
 Crate: `rudex-config`. Frontend: `tabsStore` con el modelo `PaneNode`, aunque la UI solo muestre leaves.
