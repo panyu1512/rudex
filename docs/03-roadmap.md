@@ -50,7 +50,7 @@ Criterios de aceptación:
 Crate: `rudex-config`. Frontend: `tabsStore` con el modelo `PaneNode`, aunque la UI solo muestre leaves.
 
 Criterios de aceptación:
-- Crear, cerrar, reordenar y renombrar pestañas. El título se toma de OSC 0/2 o del proceso en primer plano.
+- Crear, cerrar, reordenar y renombrar pestañas. El título se toma de OSC 0/2 o, si no llega, del nombre del shell (el proceso en primer plano se aplaza: requiere `libproc` en macOS).
 - `~/.config/rudex/config.toml` se crea con la plantilla comentada si no existe. Un error de validación muestra fichero:línea:mensaje y la app no cae.
 - Hot-reload de tema, fuente y keymap sin reiniciar.
 - Los atajos por defecto usan ⌘ en macOS y Ctrl+Shift en Linux, y los conflictos se detectan y se avisan.

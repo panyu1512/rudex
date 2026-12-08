@@ -103,9 +103,9 @@ Hilo lector PTY (std::thread, read bloqueante, buffer 64 KiB)
 | `rudex-session` | lib | `Session` = PTY + scanner + tracker + coalescer. `SessionManager` (crear, attach, write, resize, close, pre-spawn). Hilos y canales. Expone un trait `FrameSink` para no depender de Tauri. | tokio, crossbeam-channel, rudex-pty/term/blocks | tauri |
 | `rudex-ai-stats` | lib | Trait `UsageProvider`, `ClaudeCodeProvider`, `Ingestor` (discover → cursor por fichero → parse incremental → upsert), `UsageStore` (SQLite), `PricingTable` (TOML embebido + override), consultas de agregados, `WindowEstimator` (ventanas de 5 h) y watcher con debounce. | rusqlite (bundled), notify, serde_json, time | tauri, red |
 | `rudex-config` | lib | Schema `Config` (serde + defaults + validación con mensajes legibles), `Theme` (paleta ANSI + tokens de UI), `Keymap` (parseo de acordes y detección de conflictos), rutas XDG y macOS y hot-reload. | serde, toml, notify, directories | tauri |
-| `src-tauri` (`rudex-app`) | bin | Plugins mínimos, comandos, canales, eventos, menú, capabilities y `State<AppState>`. Módulo `ipc` con los DTOs (`serde` + `specta::Type`). **Sin lógica de dominio.** | tauri 2, tauri-specta, todos los anteriores | — |
+| `src-tauri` (`rudex-app`) | bin | Plugins mínimos, comandos, canales, eventos, menú, capabilities y `State<AppState>`. Comandos en `session.rs` y `config.rs`. **Sin lógica de dominio.** | tauri 2, todos los anteriores | — |
 
-Grafo de dependencias, acíclico: `pty, term, blocks, config, ai-stats` → `session (pty+term+blocks)` → `app`. Sin crate `ipc` ni `xtask`: los DTOs viven en `src-tauri/src/ipc.rs` (solo los usa la app) y las tareas auxiliares son tests o pasos de CI.
+Grafo de dependencias, acíclico: `pty, term, blocks, config, ai-stats` → `session (pty+term+blocks)` → `app`. Sin crate `ipc` ni `xtask`: los DTOs de payload viven en el crate que los define (p. ej. `rudex-config`) con `#[derive(TS)]`, y las tareas auxiliares son tests o pasos de CI.
 
 ## 4. Contratos IPC
 
@@ -167,7 +167,7 @@ Se usa un único canal para que el orden entre salida y eventos sea total. JSON 
 | `ai://error` | `{ provider, message }` | Ingestor |
 
 ### 4.4 Generación de tipos
-`tauri-specta` genera `src/ipc/bindings.ts` (commands + DTOs) desde un test de `src-tauri` (`export_bindings`). En CI, `git diff --exit-code src/ipc/bindings.ts` tras los tests falla si los bindings no están actualizados. El codec de frames tiene una implementación espejo en TS, cubierta por tests de golden files que se comparten con Rust.
+`ts-rs` genera `src/ipc/bindings/*.ts` (tipos de payload) al ejecutar `cargo test`; los wrappers de comandos están escritos a mano en `src/ipc/commands.ts` (ADR-0004). En CI, un paso tras los tests falla si `src/ipc/bindings` tiene cambios sin commitear. El codec de frames tiene una implementación espejo en TS, cubierta por tests de golden files que se comparten con Rust.
 
 ## 5. Modelo de datos
 
@@ -304,6 +304,9 @@ Modo WAL. Migraciones con `rusqlite_migration`. La BD es una **caché reconstrui
 | F1 | `rudex-term` sin codec de frames todavía | En F1 solo viajan bytes de salida; el framing llega en F3 con los eventos de bloque. |
 | F1 | Sin tauri-specta: wrappers TS a mano en `src/ipc/commands.ts` | tauri-specta no tipa el canal binario y en F1 solo hay 5 comandos con argumentos primitivos. Entra en F2 con los DTOs de config. |
 | F1 | Shell que termina → la app se cierra | Ventana única; en F2 se cerrará la pestaña. |
+| F2 | ts-rs en lugar de tauri-specta (solo tipos de payload) | tauri-specta sigue en RC y no tipa el canal binario (ADR-0004). |
+| F2 | Título de pestaña: OSC 0/2 o el nombre del shell | El proceso en primer plano necesita `libproc` (`unsafe`) en macOS; se aplaza. |
+| F2 | Shell que termina → se cierra su pestaña; la última cierra la app | Comportamiento estándar de los terminales con pestañas. |
 
 ## 10. Fuera de alcance (explícito)
 Bloques tipo tarjeta y editor de input propio · Windows/ConPTY · proveedores remotos o APIs · sync entre máquinas · bloques sobre ssh (sin integración remota se degrada a RF-05) · renderer nativo (wgpu) · updater dentro de la app (por la regla de "sin red") · restaurar el scrollback.

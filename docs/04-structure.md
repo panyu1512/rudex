@@ -19,7 +19,7 @@ rudex/
 │   ├── tauri.conf.json        # ventana, CSP, bundle (app/dmg/appimage/deb/rpm), macOS ≥ 13
 │   ├── capabilities/main.json # allowlist mínima: core:event + core:window
 │   ├── icons/                 # placeholder generado con `tauri icon`
-│   └── src/{main.rs,ipc.rs}
+│   └── src/{main.rs,session.rs,config.rs,bench.rs}
 ├── src/                       # React 19 + TS strict
 │   ├── main.tsx, App.tsx
 │   ├── ipc/{bindings.ts,frames.ts}       # bindings generados (tauri-specta) + codec espejo
