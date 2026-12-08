@@ -86,6 +86,8 @@ Criterios de aceptación:
 - Golden tests con fixtures anonimizados de al menos dos versiones de Claude Code.
 - `ai_reindex` reconstruye la BD desde cero y da los mismos totales.
 
+Medido en F4: 1 GB sintético en 1,1 s (ingesta inicial), 0,2 ms sin cambios; con los logs reales, el recuento coincide con una referencia independiente (0 líneas no reconocidas). Precios: tabla local versionada (`crates/rudex-ai-stats/pricing.toml`, fuente: precios de la API a 2026-11-03) con override en `~/.config/rudex/pricing.toml`; las escrituras en caché usan los multiplicadores estándar (×1,25 a 5 min, ×2 a 1 h). La ventana de 5 h es una estimación (empieza en la hora redonda del primer mensaje tras cerrarse la anterior).
+
 **MVP = F0–F4.**
 
 ## F5 — Endurecimiento y distribución (`v0.5`) · L

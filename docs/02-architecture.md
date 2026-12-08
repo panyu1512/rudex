@@ -278,6 +278,10 @@ Modo WAL. Migraciones con `rusqlite_migration`. La BD es una **caché reconstrui
 | F3 | **Bloques en el frontend** (xterm `registerOscHandler`); sin `rudex-term`, `rudex-blocks` ni framing | Decisión del usuario (ADR-0002 revisado): el parser de xterm ya sitúa el OSC en su línea; la mitad de código. Los bloques no sobreviven a recargar el webview. |
 | F3 | Plegar = capa que tapa la salida; el espacio se mantiene | xterm no puede ocultar líneas de su grid; un pliegue real exige renderer propio (ADR-0001). |
 | F3 | bash < 4.4 (el de macOS) sin bloques | No tiene `PS0`: no se distingue un comando de un Enter vacío. zsh, fish y bash ≥ 4.4 tienen bloques completos. |
+| F4 | `UsageProvider` por líneas (`roots`, `wants`, `parse_line`); el `Ingestor` genérico lleva cursores y SQLite | Menos código por proveedor: Codex y Gemini también escriben JSONL. Se ampliará si un proveedor no es por líneas (opencode). |
+| F4 | Un solo comando `ai_dashboard` (+ `ai_reindex`) en lugar de `ai_summary`/`ai_timeseries`/`ai_breakdown`/`ai_window`/`ai_providers` | El panel lo pide todo a la vez; una consulta de ~3 ms con datos reales. |
+| F4 | Esquema SQLite versionado con `PRAGMA user_version`; si cambia, se borra y se reconstruye | Es una caché derivada de los logs: no hace falta `rusqlite_migration`. |
+| F4 | Contexto largo con umbral fijo de 100K tokens de prompt | Es el único caso en la tabla de precios (Haiku 5.5) y permite agrupar en SQL. |
 
 ## 10. Fuera de alcance (explícito)
 Bloques tipo tarjeta y editor de input propio · Windows/ConPTY · proveedores remotos o APIs · sync entre máquinas · bloques sobre ssh (sin integración remota se degrada a RF-05) · renderer nativo (wgpu) · updater dentro de la app (por la regla de "sin red") · restaurar el scrollback.
