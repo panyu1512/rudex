@@ -19,11 +19,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Linux system deps (WebKitGTK 4.1)
+      - name: Linux system deps (WebKitGTK 4.1) and shells for the integration tests
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf zsh fish
+      - name: fish for the integration tests
+        if: runner.os == 'macOS'
+        run: brew install fish
 
       - uses: actions/setup-node@v4
         with:
@@ -43,6 +46,37 @@ jobs:
       - run: cargo test --workspace
       - name: TS bindings are up to date (ts-rs writes them during cargo test)
         run: test -z "$(git status --porcelain src/ipc/bindings)" || { git status --porcelain src/ipc/bindings; exit 1; }
+
+  # Shell integration under popular prompt setups (ADR-0007, risk R6).
+  shell-matrix:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - prompt: plain
+            zshrc: ""
+          - prompt: starship
+            zshrc: 'eval "$(/tmp/bin/starship init zsh)"'
+          - prompt: oh-my-zsh + powerlevel10k
+            zshrc: >-
+              POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD=true; DISABLE_AUTO_UPDATE=true; ZSH=/tmp/ohmyzsh; ZSH_THEME="";
+              source $ZSH/oh-my-zsh.sh; source /tmp/p10k/powerlevel10k.zsh-theme
+    name: shell-matrix (${{ matrix.prompt }})
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y zsh
+      - if: matrix.prompt == 'starship'
+        run: mkdir -p /tmp/bin && curl -sS https://starship.rs/install.sh | sh -s -- -y -b /tmp/bin
+      - if: matrix.prompt == 'oh-my-zsh + powerlevel10k'
+        run: |
+          git clone --depth 1 https://github.com/ohmyzsh/ohmyzsh /tmp/ohmyzsh
+          git clone --depth 1 https://github.com/romkatv/powerlevel10k /tmp/p10k
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p rudex-session --test integration zsh_emits_blocks -- --nocapture
+        env:
+          RUDEX_TEST_ZSHRC: ${{ matrix.zshrc }}
 
   deny:
     runs-on: ubuntu-24.04
