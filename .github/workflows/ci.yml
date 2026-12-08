@@ -80,19 +80,32 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: npx tauri build --no-bundle
+      # The first launch of a freshly built binary on a fresh VM is dominated by cold caches (dyld, the OS scanning the
+      # new binary): warm up once, then time a second run. Budgets are for VMs and catch gross regressions only.
       - name: Smoke run (macOS)
         if: runner.os == 'macOS'
         run: |
+          RUDEX_BENCH=smoke perl -e 'alarm 180; exec @ARGV' ./target/release/rudex > /dev/null 2>&1 || true
           RUDEX_BENCH=smoke perl -e 'alarm 180; exec @ARGV' ./target/release/rudex > report.json || true
-          node scripts/check-smoke.mjs report.json 1500
-      - name: Smoke run under strace (Linux, software rendering)
+          node scripts/check-smoke.mjs report.json 3000
+      - name: Smoke run (Linux, software rendering)
         if: runner.os == 'Linux'
         env:
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
-          RUDEX_BENCH=smoke xvfb-run -a strace -f -qq -e trace=connect -o strace.txt timeout 180 ./target/release/rudex > report.json || true
-          node scripts/check-smoke.mjs report.json 5000
+          RUDEX_BENCH=smoke xvfb-run -a timeout 180 ./target/release/rudex > /dev/null 2>&1 || true
+          RUDEX_BENCH=smoke xvfb-run -a timeout 180 ./target/release/rudex > report.json || true
+          node scripts/check-smoke.mjs report.json 10000
+      # strace slows every process WebKitGTK spawns, so this run only checks behavior, not time.
+      - name: Smoke run under strace (Linux)
+        if: runner.os == 'Linux'
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          RUDEX_BENCH=smoke xvfb-run -a strace -f -qq -e trace=connect -o strace.txt timeout 300 ./target/release/rudex > report-strace.json || true
+          node scripts/check-smoke.mjs report-strace.json 300000
       - name: No network connections (RNF-07)
         if: runner.os == 'Linux'
         run: |
@@ -103,7 +116,7 @@ jobs:
         with:
           name: smoke-${{ matrix.os }}
           path: |
-            report.json
+            report*.json
             strace.txt
 
   # Shell integration under popular prompt setups (ADR-0007, risk R6).
