@@ -54,6 +54,15 @@ fn paint_window(app: &AppHandle, loaded: &Loaded) {
     }
 }
 
+impl ConfigState {
+    /// `shell.integration`, read when a shell is spawned (so a change applies to new tabs).
+    pub fn integration(&self) -> bool {
+        self.loaded
+            .lock()
+            .map_or(true, |l| l.config.shell.integration)
+    }
+}
+
 #[tauri::command]
 pub fn config_get(state: State<'_, ConfigState>) -> Result<Loaded, String> {
     state

@@ -9,6 +9,26 @@ use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+/// Where the shell-integration scripts live; `None` if they could not be installed (shells then run plain).
+pub struct Integration(pub Option<std::path::PathBuf>);
+
+/// Installs the integration scripts once per launch.
+pub fn install_integration() -> Integration {
+    let dir = rudex_pty::data_dir().and_then(|d| {
+        rudex_pty::install_integration(&d)
+            .map_err(|e| eprintln!("shell integration disabled: {e}"))
+            .ok()
+    });
+    Integration(dir)
+}
+
+/// The user's shell, with the Rudex hooks when `shell.integration` is on.
+pub fn shell(app: &AppHandle) -> rudex_pty::CommandBuilder {
+    let enabled = app.state::<crate::config::ConfigState>().integration();
+    let dir = app.try_state::<Integration>().and_then(|i| i.0.clone());
+    rudex_pty::shell_command(None, dir.as_deref().filter(|_| enabled))
+}
+
 /// Id of the session spawned before the webview loads (RNF-01).
 pub const PRESPAWNED: u32 = 0;
 
@@ -97,8 +117,7 @@ pub fn session_create(
     rows: u16,
     output: Channel<InvokeResponseBody>,
 ) -> Result<SessionInfo, String> {
-    let session =
-        Session::spawn(rudex_pty::shell_command(None), cols, rows).map_err(|e| e.to_string())?;
+    let session = Session::spawn(shell(&app), cols, rows).map_err(|e| e.to_string())?;
     let id = state.next_id.fetch_add(1, Ordering::Relaxed);
     session.attach(ChannelSink { id, output, app });
     state

@@ -16,7 +16,8 @@ fn main() {
             bench::bench_mark("window_created"); // config windows exist by now: RNF-01 "window visible"
             config::init(app.handle());
             // Prespawn: the shell starts while the webview is still loading (RNF-01).
-            let shell = rudex_session::Session::spawn(rudex_pty::shell_command(None), 80, 24)?;
+            app.manage(session::install_integration());
+            let shell = rudex_session::Session::spawn(session::shell(app.handle()), 80, 24)?;
             app.manage(session::Sessions::with_prespawned(shell));
             Ok(())
         })
