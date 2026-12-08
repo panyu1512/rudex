@@ -2,7 +2,7 @@
 
 Estimation assumptions: a single developer, side project. Estimates are **relative**, in sizes: S = 1, M = 2, L = 4, XL = 8 points. No dates. Every phase ends in something usable and tagged (`v0.N`).
 
-Status: **F0–F5 done** (the MVP shipped as `v0.4.0`); F6 in progress (splits, layout restore, pane ↔ AI session, accessibility, local log and provider toggle done; new providers pending, waiting for real logs to build fixtures from).
+Status: **F0–F5 done** (the MVP was tagged `v0.4.0`); F6 in progress, first public release `v0.5.0` (splits, layout restore, pane ↔ AI session, accessibility, local log and provider toggle done; new providers pending, waiting for real logs to build fixtures from).
 
 ---
 

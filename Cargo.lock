@@ -2688,7 +2688,7 @@ dependencies = [
 
 [[package]]
 name = "rudex-ai-stats"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -2700,7 +2700,7 @@ dependencies = [
 
 [[package]]
 name = "rudex-app"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "notify",
  "rudex-ai-stats",
@@ -2716,7 +2716,7 @@ dependencies = [
 
 [[package]]
 name = "rudex-config"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "notify",
  "serde",
@@ -2727,14 +2727,14 @@ dependencies = [
 
 [[package]]
 name = "rudex-pty"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "portable-pty",
 ]
 
 [[package]]
 name = "rudex-session"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "rudex-pty",
  "rustix",
