@@ -29,10 +29,10 @@ Total ≈ 32 pts. Hasta el MVP (F0–F4): 20 pts. Ruta crítica: F0 → F1 → F
 Alcance: una ventana de Tauri, `portable-pty` con eco al canal binario y xterm.js con WebGL.
 
 Criterios de aceptación (go/no-go):
-- Arranque hasta el primer prompt: < 300 ms en macOS (M1) y < 500 ms en Linux (Ubuntu 24.04 en Wayland). Si en Linux supera los 500 ms, se documenta y se acepta como deuda.
+- Arranque (RNF-01): ventana visible en < 250 ms y prompt usable en < 400 ms en macOS (Apple Silicon). En Linux (Ubuntu 24.04 en Wayland) se mide y se fija el objetivo con los datos reales.
 - Latencia tecla→píxel p95 < 16 ms en ambas plataformas.
 - `cat` de un fichero de 100 MB: la UI sigue respondiendo (se puede hacer Ctrl+C en < 200 ms) y no hay crash.
-- Si se pierde el contexto WebGL, el fallback a canvas funciona.
+- Si se pierde el contexto WebGL, el fallback al renderer DOM funciona.
 - **No-go** → se reabre el ADR-0001 (la alternativa es un renderer propio con `alacritty_terminal`) antes de pasar a F1.
 
 ## F1 — Terminal mínimo (`v0.1`) · L

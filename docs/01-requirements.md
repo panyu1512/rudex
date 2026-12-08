@@ -28,7 +28,7 @@ Repo `rudex` vacío (greenfield): solo `.agents/skills` (rust-skills, software-a
 
 | ID | Requisito | Métrica objetivo / cómo se mide |
 |----|-----------|--------------------------------|
-| RNF-01 | Arranque | < 300 ms hasta primer prompt pintado (cold start medido en M1 y en Linux x86 de referencia). |
+| RNF-01 | Arranque | Ventana visible con el fondo del tema en < 250 ms; prompt usable en < 400 ms en macOS con Apple Silicon (medido en frío). Linux: se fija tras la medición de F0. |
 | RNF-02 | Latencia de input | Tecla→píxel p95 < 16 ms (1 frame a 60 Hz); objetivo stretch < 8 ms. Medido con `typometer`-like harness. |
 | RNF-03 | Throughput | `cat` de 100 MB / `yes` durante 10 s sin congelar la UI; UI a ≥ 55 fps durante flood; memoria acotada por scrollback. |
 | RNF-04 | Scroll | Scroll suave con 100k+ líneas de scrollback y miles de bloques (virtualización). |
@@ -60,7 +60,7 @@ Repo `rudex` vacío (greenfield): solo `.agents/skills` (rust-skills, software-a
 | R1 | **Bloques vs. renderizado**: un emulador clásico es una única rejilla; los bloques estilo "tarjeta" requieren segmentar el grid por OSC 133, y chocan con alt-screen, reflow y salidas que reescriben líneas previas. | Alta | Alto | Decisión central del ADR de render (xterm.js + decorations/markers vs. `alacritty_terminal` en Rust con grid por bloque). Spike técnico previo al MVP. |
 | R2 | **Throughput IPC Tauri**: eventos JSON saturan con floods. | Alta | Alto | `tauri::ipc::Channel` con payload binario, coalescing por frame (~8–16 ms), back-pressure en el lector PTY. |
 | R3 | **WebKitGTK en Linux**: WebGL/Canvas más lento, bugs de compositing (Wayland/NVIDIA), arranque más lento → RNF-01/02 en riesgo. | Alta | Alto | Benchmark temprano; fallback renderer Canvas/DOM; documentar `WEBKIT_DISABLE_DMABUF_RENDERER`. |
-| R4 | Arranque < 300 ms con webview + bundle React. | Media | Medio | Ventana pre-pintada con color de tema, spawn del PTY en paralelo a la carga del webview, bundle mínimo con code-splitting (panel IA lazy). |
+| R4 | Arranque RNF-01 con webview + bundle React. | Media | Medio | Ventana pre-pintada con color de tema, spawn del PTY en paralelo a la carga del webview, bundle mínimo con code-splitting (panel IA lazy). |
 | R5 | Formatos de logs IA cambian sin aviso. | Alta | Medio | Parsers tolerantes (`serde` con campos opcionales), tests con fixtures por versión, métrica de "líneas no reconocidas". |
 | R6 | Shell integration rompe configuraciones del usuario (p10k instant prompt, starship, plugins). | Media | Medio | Inyección no invasiva y encadenada al rc original; opt-out; matriz de tests con prompts populares. |
 | R7 | Coste estimado incorrecto (precios cambian, tiers, caché, batch). | Alta | Bajo | Etiquetar "estimado", tabla de precios versionada y editable. |

@@ -30,7 +30,9 @@ rudex/
 └── .github/workflows/ci.yml   # macOS + Ubuntu 24.04: lint, test, build, fmt, clippy -D warnings, cargo test, cargo-deny
 ```
 
-## Versiones (a 2026-12-08)
+## Versiones previstas (a 2026-12-08)
+En `Cargo.toml` solo se declaran las dependencias que algún crate usa ya; el resto se añade con esta versión cuando haga falta.
+
 - Rust: tauri 2.13, tauri-build 2.8, portable-pty 0.9, vte 0.15, rusqlite 0.43 (bundled), notify 9, toml 1, specta/tauri-specta 2.0 RC (fijadas con `=`).
 - Frontend: React 19.3, Vite 8, @xterm/xterm 6, Zustand 5, Vitest 5, ESLint 10.
 - **TypeScript 6.0** y no 7: typescript-eslint 8 solo soporta `< 6.1`. Se sube cuando lo soporte.

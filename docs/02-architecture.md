@@ -76,18 +76,18 @@ flowchart LR
 Hilo lector PTY (std::thread, read bloqueante, buffer 64 KiB)
   └─ OscScanner::feed(&bytes) ──► [Output(bytes) | Mark(TermEvent) …]  (orden preservado)
         └─ BlockTracker::on_event ──► BlockEvent (id, estado, metadatos)
-  └─ Coalescer (bounded mpsc): flush si ≥ 64 KiB, si pasan 4 ms o si está ocioso
+  └─ Coalescer (bounded mpsc): ocioso → envía en el acto; salida continua → agrupa 4 ms (≤ 256 KiB)
         └─ Channel<Response(raw)>.send(frame_batch)  ──►  webview
               └─ decodeFrames(ArrayBuffer) ─► term.write(bytes) | term.write('', () => addMarker(evt))
 ```
 
 - `term.write('', cb)` asegura que el marcador se cree **después** de que xterm haya parseado los bytes anteriores, así que la posición es exacta sin volver a parsear OSC en el frontend.
-- Back-pressure: si la cola se llena, el coalescer agranda los lotes. El lector no se bloquea nunca más de un lote.
+- Control de flujo por acks: xterm confirma (`session_ack`) los bytes ya parseados y Rust no envía más con > 1 MiB sin confirmar; el lector se bloquea y el PTY frena al programa. Sin esto, Ctrl+C con salida masiva tardaba 3 s (F0).
 
 ### Ruta caliente (entrada)
 `xterm.onData` → `invoke('session_write', { id, data })` → `PtyWriter::write_all`. Es un comando Tauri por pulsación (< 1 ms de overhead medido en v2). Si el benchmark no cumple RNF-02, el plan B es un `Channel` de entrada persistente.
 
-### Arranque (< 300 ms)
+### Arranque (RNF-01: ventana < 250 ms, prompt < 400 ms)
 1. `setup()` de Tauri: se carga la config (síncrono, < 5 ms) y se **pre-lanza la sesión 0** antes de que el webview termine de cargar. Su salida se guarda en un buffer.
 2. La ventana se crea con `backgroundColor` = fondo del tema, así que no hay flash blanco.
 3. El frontend llama a `app_bootstrap()` → `session_attach(0, channel)` y recibe lo que había en el buffer.

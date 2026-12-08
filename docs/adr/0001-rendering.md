@@ -4,7 +4,7 @@
 - **Contexto:** Hace falta un render con latencia mínima, scroll fluido con salidas grandes y soporte para bloques como decoraciones. El stack es Tauri v2 + React. Lo mantiene un solo dev.
 
 ## Decisión
-**xterm.js 5.x** en el webview, con `@xterm/addon-webgl`, más fallback automático a `addon-canvas`/DOM si se pierde el contexto WebGL (algo frecuente en WebKitGTK). Addons: `fit`, `search`, `web-links`, `unicode11`, `serialize` (v1) y `ligatures` (opcional). Los bloques se pintan con la API `registerMarker` + `registerDecoration` (gutter, fondo y colapso visual) y con overlays React posicionados a partir de los markers.
+**xterm.js 6.x** en el webview, con `@xterm/addon-webgl` y fallback automático al renderer DOM si se pierde el contexto WebGL (algo frecuente en WebKitGTK). xterm 6 ya no tiene `addon-canvas`, y xterm espera 3 s a que se restaure el contexto antes de pasar a DOM. Validado en F0: [bench/f0.md](../bench/f0.md). Addons: `fit`, `search`, `web-links`, `unicode11`, `serialize` (v1) y `ligatures` (opcional). Los bloques se pintan con la API `registerMarker` + `registerDecoration` (gutter, fondo y colapso visual) y con overlays React posicionados a partir de los markers.
 
 ## Alternativas descartadas
 | Alternativa | Motivo |
