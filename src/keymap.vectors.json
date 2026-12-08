@@ -1,0 +1,12 @@
+[
+  { "event": { "key": "t", "ctrlKey": false, "altKey": false, "shiftKey": false, "metaKey": true }, "chord": "cmd+t" },
+  { "event": { "key": "T", "ctrlKey": false, "altKey": false, "shiftKey": true, "metaKey": true }, "chord": "shift+cmd+t" },
+  { "event": { "key": "Tab", "ctrlKey": true, "altKey": false, "shiftKey": true, "metaKey": false }, "chord": "ctrl+shift+tab" },
+  { "event": { "key": "PageUp", "ctrlKey": true, "altKey": false, "shiftKey": true, "metaKey": false }, "chord": "ctrl+shift+pageup" },
+  { "event": { "key": "ArrowLeft", "ctrlKey": false, "altKey": false, "shiftKey": true, "metaKey": true }, "chord": "shift+cmd+left" },
+  { "event": { "key": "+", "ctrlKey": true, "altKey": false, "shiftKey": true, "metaKey": false }, "chord": "ctrl+shift+plus" },
+  { "event": { "key": "=", "ctrlKey": false, "altKey": false, "shiftKey": false, "metaKey": true }, "chord": "cmd+=" },
+  { "event": { "key": " ", "ctrlKey": true, "altKey": true, "shiftKey": false, "metaKey": false }, "chord": "ctrl+alt+space" },
+  { "event": { "key": "F5", "ctrlKey": false, "altKey": false, "shiftKey": false, "metaKey": false }, "chord": "f5" },
+  { "event": { "key": "C", "ctrlKey": true, "altKey": false, "shiftKey": true, "metaKey": false }, "chord": "ctrl+shift+c" }
+]

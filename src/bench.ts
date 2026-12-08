@@ -1,8 +1,13 @@
 // F0 spike: automated benchmark (docs/bench/f0.md). Runs only when the app starts with RUDEX_BENCH=1.
 import { invoke } from "@tauri-apps/api/core";
-import type { MountedTerminal } from "./terminal/registry";
+import type { Entry as MountedTerminal } from "./terminal/registry";
 
 type Listener = (text: string, bytes: number, parsedAt: number) => void;
+
+// Page errors (e.g. a React render loop) do not stop PTY output, so the bench would not notice them otherwise.
+const pageErrors: string[] = [];
+globalThis.window?.addEventListener("error", (e) => pageErrors.push(e.message)); // `window` is absent under vitest (node)
+globalThis.window?.addEventListener("unhandledrejection", (e) => pageErrors.push(String(e.reason)));
 const listeners = new Set<Listener>();
 const decoder = new TextDecoder();
 
@@ -155,6 +160,7 @@ export async function runBench(t: MountedTerminal, firstOutputMs: number): Promi
     throughput: { mib: round(bytes / 1048576), seconds: round(seconds), mibPerSec: round(bytes / 1048576 / seconds), maxFrameGapMs: round(floodGap), xtermOnlyMiBps: round(xtermOnlyMiBps) },
     ctrlCUnderFloodMs: round(ctrlcMs),
     webglLossFallbackOk: fallbackOk,
+    pageErrors,
   };
   await invoke("bench_report", { report: JSON.stringify(report) });
 }

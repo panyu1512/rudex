@@ -1,44 +1,55 @@
-// TerminalRegistry: xterm.js instances kept outside React (ADR-0005).
-// shortcut: a single terminal attached to the prespawned session; F2 (tabs) turns this into a Map<SessionId, ...>.
+// TerminalRegistry: one xterm.js instance per session, kept outside React (ADR-0005). React only decides which
+// one is visible; the instances survive re-renders and tab switches.
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel } from "@tauri-apps/api/core";
 import "@xterm/xterm/css/xterm.css";
 import * as ipc from "../ipc/commands";
+import type { Loaded } from "../ipc/bindings/Loaded";
 
-const IS_MAC = navigator.userAgent.includes("Mac");
-const DEFAULT_FONT_SIZE = 13;
-
-export interface MountedTerminal {
+export interface Entry {
+  id: ipc.SessionId;
+  shell: string;
   term: Terminal;
   renderer: () => "webgl" | "dom";
   write: (data: string) => Promise<void>;
+  fit: FitAddon;
+  el: HTMLElement;
 }
 
-let mounted: Promise<MountedTerminal> | undefined;
-
-/** Idempotent: React StrictMode runs effects twice in dev. */
-export function mountTerminal(el: HTMLElement, onParsed: (chunk: Uint8Array) => void): Promise<MountedTerminal> {
-  mounted ??= create(el, onParsed);
-  return mounted;
+interface Hooks {
+  /** Return false to stop xterm from sending the key to the shell. */
+  onKey: (e: KeyboardEvent) => boolean;
+  onTitle: (id: ipc.SessionId, title: string) => void;
 }
 
-async function create(el: HTMLElement, onParsed: (chunk: Uint8Array) => void): Promise<MountedTerminal> {
-  void invoke("bench_mark", { label: "js_start" });
-  const id = ipc.PRESPAWNED;
-  const term = new Terminal({
-    fontFamily: "Menlo, 'DejaVu Sans Mono', monospace",
-    fontSize: DEFAULT_FONT_SIZE,
-    scrollback: 10_000,
-    theme: { background: "#0e0f12" },
-  });
+const entries = new Map<ipc.SessionId, Entry>();
+let host: HTMLElement | null = null;
+let hooks: Hooks | null = null;
+let fontDelta = 0; // zoom, on top of config font.size
+
+export function init(container: HTMLElement, h: Hooks): void {
+  host = container;
+  hooks = h;
+}
+
+export const get = (id: ipc.SessionId) => entries.get(id);
+
+/** Attaches to `sessionId` (the prespawned shell), or spawns a new shell when omitted. */
+export async function open(loaded: Loaded, sessionId?: ipc.SessionId, onParsed?: (chunk: Uint8Array) => void): Promise<Entry> {
+  if (!host || !hooks) throw new Error("registry.init() first");
+  const { onKey, onTitle } = hooks;
+  const el = document.createElement("div");
+  el.className = "terminal";
+  host.appendChild(el);
+
+  const term = new Terminal(options(loaded));
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.loadAddon(new WebLinksAddon((_event, uri) => void ipc.openUrl(uri)));
   term.open(el);
-
   let renderer: "webgl" | "dom" = "dom";
   try {
     const webgl = new WebglAddon();
@@ -49,55 +60,80 @@ async function create(el: HTMLElement, onParsed: (chunk: Uint8Array) => void): P
     term.loadAddon(webgl);
     renderer = "webgl";
   } catch {
-    // WebGL2 unavailable: keep the DOM renderer.
+    // WebGL2 unavailable (or too many contexts): keep the DOM renderer.
   }
   fit.fit();
+  term.attachCustomKeyEventHandler(onKey);
 
-  term.attachCustomKeyEventHandler((e) => handleKey(e, term, fit));
-
+  let id = sessionId ?? -1;
   const output = new Channel<ArrayBuffer>();
   output.onmessage = (buf) => {
     const bytes = new Uint8Array(buf);
     term.write(bytes, () => {
       void ipc.ack(id, bytes.length); // flow control: Rust stops sending past MAX_UNACKED bytes
-      onParsed(bytes);
+      onParsed?.(bytes);
     });
   };
+  const info = sessionId === undefined ? await ipc.create(term.cols, term.rows, output) : await ipc.attach(sessionId, output);
+  id = info.id;
 
-  await ipc.attach(id, output);
   const write = async (data: string) => {
     await ipc.write(id, data);
   };
   term.onData((data) => void write(data));
   term.onResize(({ cols, rows }) => void ipc.resize(id, cols, rows));
-  void ipc.resize(id, term.cols, term.rows); // prespawned at 80x24; the shell redraws on SIGWINCH
-  new ResizeObserver(() => fit.fit()).observe(el);
-  term.focus();
-  return { term, renderer: () => renderer, write };
+  term.onTitleChange((title) => onTitle(id, title));
+  if (sessionId !== undefined) void ipc.resize(id, term.cols, term.rows); // prespawned at 80x24; SIGWINCH redraws
+  new ResizeObserver(() => {
+    if (el.offsetParent !== null) fit.fit(); // hidden tabs have no size; they fit when shown
+  }).observe(el);
+
+  const entry: Entry = { id, shell: info.shell, term, renderer: () => renderer, write, fit, el };
+  entries.set(id, entry);
+  return entry;
 }
 
-/** App shortcuts. Returns false when the key was consumed, so xterm does not send it to the shell.
- *  shortcut: fixed bindings; the configurable keymap arrives in F2. */
-function handleKey(e: KeyboardEvent, term: Terminal, fit: FitAddon): boolean {
-  if (e.type !== "keydown") return true;
-  const mod = IS_MAC ? e.metaKey : e.ctrlKey;
-  if (!mod) return true;
+/** Shows one terminal, hides the rest. */
+export function show(id: ipc.SessionId): void {
+  for (const e of entries.values()) e.el.style.display = e.id === id ? "" : "none";
+  const e = entries.get(id);
+  if (!e) return;
+  e.fit.fit();
+  e.term.focus();
+}
 
-  const zoom = { "=": 1, "+": 1, "-": -1, "0": 0 }[e.key];
-  if (zoom !== undefined) {
-    term.options.fontSize = zoom === 0 ? DEFAULT_FONT_SIZE : Math.min(40, Math.max(6, (term.options.fontSize ?? DEFAULT_FONT_SIZE) + zoom));
-    fit.fit();
-    return false;
-  }
+/** Disposes the view. `kill` also hangs up the shell (tab closed by the user). */
+export function dispose(id: ipc.SessionId, kill: boolean): void {
+  const e = entries.get(id);
+  if (!e) return;
+  entries.delete(id);
+  if (kill) void ipc.close(id);
+  e.term.dispose();
+  e.el.remove();
+}
 
-  // macOS: ⌘C/⌘V come from the native Edit menu. Linux: Ctrl+Shift+C/V, as in other terminals.
-  if (!IS_MAC && e.shiftKey && e.key.toLowerCase() === "c") {
-    if (term.hasSelection()) void navigator.clipboard.writeText(term.getSelection());
-    return false;
+export function applyConfig(loaded: Loaded): void {
+  const o = options(loaded);
+  for (const e of entries.values()) {
+    e.term.options.fontFamily = o.fontFamily;
+    e.term.options.fontSize = o.fontSize;
+    e.term.options.scrollback = o.scrollback;
+    e.term.options.theme = o.theme;
+    if (e.el.offsetParent !== null) e.fit.fit();
   }
-  if (!IS_MAC && e.shiftKey && e.key.toLowerCase() === "v") {
-    void navigator.clipboard.readText().then((text) => term.paste(text)); // paste() applies bracketed paste
-    return false;
-  }
-  return true;
+}
+
+export function zoom(loaded: Loaded, step: 1 | -1 | 0): void {
+  fontDelta = step === 0 ? 0 : fontDelta + step;
+  applyConfig(loaded);
+}
+
+function options(loaded: Loaded) {
+  const { font, terminal } = loaded.config;
+  return {
+    fontFamily: font.family,
+    fontSize: Math.min(72, Math.max(6, font.size + fontDelta)),
+    scrollback: terminal.scrollback,
+    theme: loaded.theme,
+  };
 }
