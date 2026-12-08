@@ -118,10 +118,10 @@ Every item is independent and can ship as `v0.6`, `v0.7`… as it is finished.
 Done:
 - **Splits**: binary pane tree per tab, ⌘D / ⇧⌘D, focus with ⌥⌘←/→, keyboard-resizable separators; new panes and tabs start in the focused pane's cwd.
 - **Restore**: tabs, panes, ratios, names and each pane's cwd (`state.json`, written atomically and never saved empty); the prespawned shell starts directly in the first pane's directory.
+- **Pane ↔ AI session** (RF-10): when the focused pane runs `claude`, the usage bar and details show that session's cost, tokens and model.
 
 Pending:
 - **Codex CLI**, **Gemini CLI** and **opencode** providers (S–M each): implement the trait, add fixtures, enable/disable in config.
-- **Tab↔AI session correlation** (RF-10): the foreground process and cwd are linked to the session, and the panel shows live metrics for that tab.
 - **Splits**: UI on top of the existing `PaneNode`, with keybindings and resize.
 - **Restore** the tab layout and each tab's cwd (no scrollback).
 - Accessibility: xterm.js screen reader support and an audited keyboard path for blocks.

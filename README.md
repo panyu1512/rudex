@@ -6,7 +6,7 @@ A minimal terminal emulator for macOS and Linux with **command blocks** and an *
 - **Blocks:** every command is a block with its status (exit code, duration, cwd). Navigate between them, copy the command or the output, fold and re-run them. Works with zsh, fish and bash ≥ 4.4, without touching your dotfiles.
 - **Tabs and split panes**, restored with each pane's directory when you reopen the app.
 - **Themes, keybindings and configuration** in TOML, with hot-reload.
-- **AI usage:** tokens, estimated cost, the 5-hour window and history by day, project and model, read from `~/.claude/projects`.
+- **AI usage:** tokens, estimated cost, the 5-hour window and history by day, project and model, read from `~/.claude/projects` — plus the session of the `claude` running in the focused pane.
 - **Privacy:** nothing leaves your machine (see below).
 
 Status: **v0.4** (MVP). Design and decisions in [`docs/`](docs/).
