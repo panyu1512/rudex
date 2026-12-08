@@ -15,7 +15,8 @@ tauri-build.workspace = true
 
 [dependencies]
 tauri.workspace = true
-portable-pty.workspace = true
+rudex-pty.workspace = true
+rudex-session.workspace = true
 
 [lints]
 workspace = true
