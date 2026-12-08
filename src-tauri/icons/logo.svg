@@ -1,14 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <!-- Rue (Ruta graveolens) flower, top view: four spoon-shaped petals with wavy rims, a four-lobed ovary and
        stamens between the petals. White outlines on black. -->
-  <rect width="1024" height="1024" rx="224" fill="#000"/>
+  <!-- macOS icon grid: an 824 px tile centered in the 1024 px canvas, so the Dock shows it at the usual size. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#000"/>
   <defs>
     <path id="petal" d="M -10,-104 C -14,-138 -44,-162 -66,-198 C -90,-238 -80,-284 -54,-298
              Q -38,-316 -18,-304 Q 0,-322 18,-304 Q 38,-316 54,-298
              C 80,-284 90,-238 66,-198 C 44,-162 14,-138 10,-104"/>
     <g id="stamen"><line x1="0" y1="-98" x2="0" y2="-188"/><circle cx="0" cy="-206" r="16"/></g>
   </defs>
-  <g transform="translate(512 512)" fill="none" stroke="#fff" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="translate(512 512) scale(0.8047)" fill="none" stroke="#fff" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
     <use href="#petal" transform="rotate(45)"/>
     <use href="#petal" transform="rotate(135)"/>
     <use href="#petal" transform="rotate(225)"/>
