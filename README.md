@@ -1,3 +1,5 @@
+<p align="center"><img src="src-tauri/icons/logo.svg" width="128" alt="Rudex logo: the outline of a rue flower"></p>
+
 # Rudex
 
 A minimal terminal emulator for macOS and Linux with **command blocks** and an **AI assistant usage panel** (Claude Code) that only reads local files. Built with Rust, Tauri v2 and React.
