@@ -28,6 +28,7 @@ pub enum Action {
     CopyBlockOutput,
     RerunBlock,
     ToggleBlockFold,
+    ToggleAiPanel,
 }
 
 /// Normalized chord → action.
@@ -120,6 +121,7 @@ fn defaults(mac: bool) -> Vec<(&'static str, Action)> {
             ("shift+cmd+o", CopyBlockOutput),
             ("shift+cmd+enter", RerunBlock),
             ("shift+cmd+f", ToggleBlockFold),
+            ("shift+cmd+a", ToggleAiPanel),
         ]
     } else {
         vec![
@@ -142,6 +144,7 @@ fn defaults(mac: bool) -> Vec<(&'static str, Action)> {
             ("ctrl+shift+o", CopyBlockOutput),
             ("ctrl+shift+enter", RerunBlock),
             ("ctrl+shift+f", ToggleBlockFold),
+            ("ctrl+shift+a", ToggleAiPanel),
         ]
     }
 }

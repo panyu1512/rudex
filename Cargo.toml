@@ -17,6 +17,10 @@ portable-pty = "0.9"
 rustix = { version = "1", features = ["process"] }
 rudex-pty = { path = "crates/rudex-pty" }
 rudex-config = { path = "crates/rudex-config" }
+rudex-ai-stats = { path = "crates/rudex-ai-stats" }
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde_json = "1"
+time = { version = "0.3", features = ["parsing"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 notify = "9"

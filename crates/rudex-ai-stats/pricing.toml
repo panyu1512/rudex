@@ -1,0 +1,63 @@
+# Estimated cost per million tokens, in USD. Nothing is fetched: Rudex never goes online (RNF-07).
+# Source: Anthropic API list prices as of 2026-11-03. Override any entry in ~/.config/rudex/pricing.toml.
+#
+# Fields: input, output, cache_read, cache_write_5m, cache_write_1h.
+# Defaults where a price is not listed: cache_write_5m = 1.25 × input, cache_write_1h = 2 × input,
+# cache_read = 0.1 × input (the standard multipliers).
+# long_context: input and output prices for requests whose prompt (input + cache) is above 100K tokens.
+
+[models."claude-fable-5-2"]
+input = 8.0
+output = 40.0
+cache_read = 0.20
+
+[models."claude-fable-5-1"]
+input = 10.0
+output = 50.0
+
+[models."claude-fable-5"]
+input = 10.0
+output = 50.0
+
+[models."claude-opus-5-5"]
+input = 4.0
+output = 20.0
+cache_read = 0.20
+
+[models."claude-opus-5"]
+input = 5.0
+output = 25.0
+
+[models."claude-opus-4-8"]
+input = 5.0
+output = 25.0
+
+[models."claude-opus-4-7"]
+input = 5.0
+output = 25.0
+
+[models."claude-opus-4-6"]
+input = 5.0
+output = 25.0
+
+[models."claude-sonnet-5-5"]
+input = 2.0
+output = 10.0
+cache_read = 0.10
+
+[models."claude-sonnet-5"]
+input = 2.0
+output = 10.0
+
+[models."claude-sonnet-4-6"]
+input = 3.0
+output = 15.0
+
+[models."claude-haiku-5-5"]
+input = 0.10
+output = 0.50
+long_context = { input = 0.50, output = 2.50 }
+
+[models."claude-haiku-4-5"]
+input = 1.0
+output = 5.0

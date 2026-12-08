@@ -75,7 +75,7 @@ impl Default for Config {
 impl Default for Font {
     fn default() -> Self {
         Self {
-            family: "Menlo, 'DejaVu Sans Mono', monospace".into(),
+            family: "'Geist Mono', Menlo, 'DejaVu Sans Mono', monospace".into(),
             size: 13,
         }
     }
@@ -223,6 +223,24 @@ mod tests {
         assert_eq!(
             parse::<Config>(TEMPLATE, CONFIG_FILE).unwrap(),
             Config::default()
+        );
+        // The commented values document the defaults: uncommented, they must still be the defaults.
+        let uncommented: String = TEMPLATE
+            .lines()
+            .map(|l| {
+                l.strip_prefix("# ")
+                    .filter(|rest| {
+                        rest.split_once(" = ").is_some_and(|(key, _)| {
+                            key.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                        })
+                    })
+                    .unwrap_or(l)
+            })
+            .fold(String::new(), |acc, l| acc + l + "\n");
+        assert_eq!(
+            parse::<Config>(&uncommented, CONFIG_FILE).unwrap(),
+            Config::default(),
+            "{uncommented}"
         );
     }
 
