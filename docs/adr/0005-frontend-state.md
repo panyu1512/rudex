@@ -1,20 +1,20 @@
-# ADR-0005 — Gestión de estado en el frontend
+# ADR-0005 — Frontend state management
 
-- **Estado:** Propuesto
+- **Status:** Accepted (F2)
 
-## Decisión
-- **Zustand** (con selectores y `subscribeWithSelector`) para el estado de UI: `tabsStore` (tabs, paneTree, activo), `sessionsStore` (info y metadatos de bloque por sesión), `uiStore` (panel de IA, paleta de comandos), `configStore` y `aiStore`.
-- **`TerminalRegistry`**: un módulo imperativo fuera de React (`Map<SessionId, { term: Terminal, decoder, blocks }>`). Los componentes montan y desmontan el elemento DOM, pero la instancia de xterm sobrevive a los re-renders y a los cambios de pestaña. **Los bytes no pasan nunca por React.**
-- Los datos del panel de IA se piden con un hook propio (`useIpcQuery`) que se invalida con el evento `ai://updated`. No hace falta TanStack Query para unas 5 consultas.
+## Decision
+- **Zustand** for UI state: `useTabs` (tabs with their `PaneNode` tree, active tab, rename), `useConfig` (the resolved config), `useAi` (AI usage dashboard and the details overlay) and `useSearch` (scrollback search box). Selectors must return stable references — a fresh `[]` per call makes Zustand re-render forever (a bug found in F2).
+- **Terminal registry**: an imperative module outside React (`Map<SessionId, Entry>` with the xterm instance, its block tracker and addons). React only decides which terminal is visible; instances survive re-renders and tab switches. **Bytes never go through React.**
+- The AI panel data is fetched with a plain command call and refreshed on the `ai-updated` event. No TanStack Query for a single query.
 
-## Alternativas descartadas
-| Alternativa | Motivo |
+## Rejected alternatives
+| Alternative | Reason |
 |-------------|--------|
-| Redux Toolkit | Boilerplate y middleware innecesarios para este tamaño. |
-| Context + useReducer | Re-renders en cascada con actualizaciones frecuentes (título, cwd, bloques). |
-| Jotai | Válido, pero el modelo árbol (paneTree) encaja mejor en un store con acciones explícitas. |
-| TanStack Query | Pensado para caché HTTP. Aquí la invalidación es por evento local; sería una dependencia de más. |
+| Redux Toolkit | Unneeded boilerplate and middleware at this size. |
+| Context + useReducer | Cascading re-renders with frequent updates (title, cwd, blocks). |
+| Jotai | Valid, but the tree model (pane tree) fits a store with explicit actions better. |
+| TanStack Query | Built for HTTP caches. Invalidation here is a local event; one dependency too many. |
 
-## Consecuencias
-- (+) Bundle pequeño (zustand pesa ~1 KB) y re-renders mínimos.
-- (−) Hay que disciplinar el ciclo de vida de las instancias xterm (dispose al cerrar la sesión). Se cubre con un test.
+## Consequences
+- (+) Small bundle (Zustand is ~1 KB) and minimal re-renders.
+- (−) The lifecycle of xterm instances needs discipline (dispose on tab close, which the registry does).

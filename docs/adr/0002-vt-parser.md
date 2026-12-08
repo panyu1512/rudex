@@ -1,26 +1,22 @@
-# ADR-0002 — Parser VT
+# ADR-0002 — VT parser
 
-- **Estado:** Sustituido en F3 (ver «Revisión F3» al final)
-- **Contexto:** Con xterm.js renderizando (ADR-0001), la emulación completa ocurre en el frontend. Pero Rust necesita detectar OSC 133/7/0/2 para ser el dueño de los metadatos de bloque y enviarlos en orden.
+- **Status:** Superseded in F3 (see "F3 revision" at the end)
+- **Context:** With xterm.js rendering (ADR-0001), full emulation happens in the frontend. The original plan had Rust detect OSC 133/7/0/2 so that it would own block metadata and send it in order.
 
-## Decisión
-- Emulación completa: **solo xterm.js**.
-- En Rust, **`vte`** (el parser de Alacritty) con un `Perform` mínimo que ignora todo menos `osc_dispatch`, BEL y CSI `?1049/?47/?1047 h/l` (alt-screen). Corta el stream en `Frame::Output` / `Frame::Mark` y reenvía **todos** los bytes sin tocar (xterm ignora los OSC 133 que no conoce).
+## Original decision
+- Full emulation: **xterm.js only**.
+- In Rust, **`vte`** (Alacritty's parser) with a minimal `Perform` that ignores everything except `osc_dispatch`, BEL and CSI `?1049/?47/?1047 h/l` (alt-screen). It would split the stream into `Frame::Output` / `Frame::Mark` and forward **all** bytes untouched (xterm ignores OSC 133 sequences it does not know).
 
-## Alternativas descartadas
-| Alternativa | Motivo |
+## Rejected alternatives (at the time)
+| Alternative | Reason |
 |-------------|--------|
-| `alacritty_terminal` completo en Rust (grid espejo) | Duplica la memoria del scrollback y la CPU de parseo. Solo aportaría la extracción de texto en Rust, que no se necesita en el MVP. Se reconsidera si llegan bloques en tarjeta o persistencia de scrollback. |
-| Parsear OSC 133 solo en el frontend (`registerOscHandler`) | Más simple, pero los metadatos (exit code, tiempos) no sobrevivirían a una recarga del webview, Rust no podría testearlos en headless y la correlación de IA (RF-10) necesita el estado en Rust. |
-| Parser propio con regex sobre bytes | No maneja secuencias partidas entre lecturas ni los terminadores ST/BEL. `vte` ya lo resuelve. |
+| Full `alacritty_terminal` in Rust (mirror grid) | Doubles scrollback memory and parsing CPU. It would only add text extraction in Rust, which the MVP does not need. To reconsider for card-style blocks or scrollback persistence. |
+| Parse OSC 133 in the frontend only (`registerOscHandler`) | Simpler, but metadata (exit code, timings) would not survive a webview reload, Rust could not test it headless, and AI correlation (RF-10) needs the state in Rust. |
+| A hand-written regex parser over bytes | Does not handle sequences split across reads, nor the ST/BEL terminators. `vte` already does. |
 
-## Consecuencias
-- (+) Coste muy bajo (la máquina de estados de `vte` sin acciones). Testeable con fuzzing y proptest (bytes fragmentados de forma arbitraria).
-- (−) Dos parsers ven el stream; hay que garantizar que coinciden en los límites de OSC. Se mitiga porque Rust no transforma los bytes: solo los observa.
+## F3 revision (user decision)
+OSC 133/7 are interpreted **in the frontend** with `term.parser.registerOscHandler`. xterm's parser calls the handler at the exact point of the stream, so the marker lands on its line with no framing and no second parser. The block state machine lives in `src/terminal/blocks.ts` and is tested on `@xterm/headless` (the same parser).
 
-## Revisión F3 (decisión del usuario)
-Los OSC 133/7 se interpretan **en el frontend** con `term.parser.registerOscHandler`. El parser de xterm llama al handler en el punto exacto del stream, así que el marcador cae en su línea sin framing ni un segundo parser. La FSM de bloques vive en `src/terminal/blocks.ts` y se testea con `@xterm/headless` (el mismo parser).
-
-- (+) Aproximadamente la mitad de código: sin `vte`, sin codec binario Rust↔TS y sin crates `rudex-term`/`rudex-blocks`.
-- (−) Los bloques no sobreviven a una recarga del webview (no es requisito) y Rust no los conoce. Si la correlación con IA (RF-10) los necesita, el frontend puede enviárselos.
-- La alternativa descartada de «parsear solo en el frontend» lo era por esos dos puntos; se aceptan porque ninguno es un requisito del MVP.
+- (+) About half the code: no `vte`, no Rust↔TS binary codec, no `rudex-term`/`rudex-blocks` crates.
+- (−) Blocks do not survive a webview reload (not a requirement) and Rust does not know about them. If AI correlation (RF-10) needs them, the frontend can send them over.
+- The alternative was rejected for exactly those two points; they are accepted now because neither is an MVP requirement.

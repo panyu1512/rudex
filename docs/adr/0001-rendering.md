@@ -1,20 +1,21 @@
-# ADR-0001 — Renderizado del terminal
+# ADR-0001 — Terminal rendering
 
-- **Estado:** Propuesto
-- **Contexto:** Hace falta un render con latencia mínima, scroll fluido con salidas grandes y soporte para bloques como decoraciones. El stack es Tauri v2 + React. Lo mantiene un solo dev.
+- **Status:** Accepted (validated in F0)
+- **Context:** We need low-latency rendering, smooth scrolling with large output and support for blocks as decorations. The stack is Tauri v2 + React, maintained by a single developer.
 
-## Decisión
-**xterm.js 6.x** en el webview, con `@xterm/addon-webgl` y fallback automático al renderer DOM si se pierde el contexto WebGL (algo frecuente en WebKitGTK). xterm 6 ya no tiene `addon-canvas`, y xterm espera 3 s a que se restaure el contexto antes de pasar a DOM. Validado en F0: [bench/f0.md](../bench/f0.md). Addons: `fit`, `search`, `web-links`, `unicode11`, `serialize` (v1) y `ligatures` (opcional). Los bloques se pintan con la API `registerMarker` + `registerDecoration` (gutter, fondo y colapso visual) y con overlays React posicionados a partir de los markers.
+## Decision
+**xterm.js 6.x** in the webview, with `@xterm/addon-webgl` and an automatic fallback to the DOM renderer when the WebGL context is lost (common on WebKitGTK). xterm 6 no longer has `addon-canvas`, and xterm waits 3 s for the context to be restored before switching to DOM. Validated in F0: [bench/f0.md](../bench/f0.md). Addons in use: `fit`, `web-links`, `search`, `webgl`. Blocks are drawn with `registerMarker` + `registerDecoration` (gutter and fold overlay).
 
-## Alternativas descartadas
-| Alternativa | Motivo |
+## Rejected alternatives
+| Alternative | Reason |
 |-------------|--------|
-| `alacritty_terminal` en Rust + renderer WebGL propio en el frontend que recibe diffs de celdas | Control total, pero obliga a escribir y mantener un renderer (glyph atlas, ligaduras, selección, IME, accesibilidad). Serializar el grid añade latencia. Inasumible para un dev. |
-| Renderer nativo con `wgpu` (sin webview) | Mejor rendimiento teórico, pero rompe el stack fijado (React) y duplica la UI (panel de IA, pestañas). |
-| Ventana nativa con el terminal + webview solo para paneles | La composición entre ventanas nativa y web en macOS y Linux es frágil (foco, z-order, DPI). |
-| DOM renderer puro | Demasiado lento con floods. Solo se usa como último fallback. |
+| `alacritty_terminal` in Rust + our own WebGL renderer in the frontend fed with cell diffs | Full control, but it means writing and maintaining a renderer (glyph atlas, ligatures, selection, IME, accessibility). Serializing the grid adds latency. Not affordable for one developer. |
+| Native renderer with `wgpu` (no webview) | Better theoretical performance, but it breaks the fixed stack (React) and duplicates the UI (AI panel, tabs). |
+| Native terminal window + a webview only for panels | Composing native and web windows on macOS and Linux is fragile (focus, z-order, DPI). |
+| Plain DOM renderer | Too slow under floods. Only used as the last fallback. |
 
-## Consecuencias
-- (+) Emulación madura, IME, selección y accesibilidad resueltas. Ecosistema de addons.
-- (−) Rendimiento ligado al webview, sobre todo WebKitGTK en Linux (riesgo R3). Hace falta un spike con benchmark en la fase 0.
-- (−) El texto de salida vive en el buffer de xterm: copiar la salida de un bloque = leer el buffer entre markers. Si el scrollback lo descarta, el bloque queda como "truncado".
+## Consequences
+- (+) Mature emulation; IME, selection and accessibility already solved. An ecosystem of addons.
+- (−) Performance is tied to the webview, WebKitGTK on Linux above all (risk R3). Phase 0 needed a benchmark spike.
+- (−) Output text lives in the xterm buffer: copying a block's output means reading the buffer between markers. If the scrollback drops it, the block is marked "truncated".
+- (−) A fold can only cover output, not remove its lines from the grid.
