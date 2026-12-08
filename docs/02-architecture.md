@@ -1,45 +1,45 @@
-# Rudex — 02. Arquitectura
+# Rudex — 02. Architecture
 
-> Estado: **propuesta, pendiente de validación**. Basada en [01-requirements.md](01-requirements.md) y en estas decisiones ya tomadas: bloques como decoraciones, solo local, Claude Code en el MVP y un único dev.
+> Status: **validated, implemented up to F5**. Sections 1–8 describe the approved design; **§9 lists the deviations applied while implementing**, which take precedence. Based on [01-requirements.md](01-requirements.md) and these early decisions: blocks as decorations, local only, Claude Code in the MVP, a single developer.
 
-## 1. Principios
+## 1. Principles
 
-1. **Rust es la fuente de verdad** de todo lo que tiene estado de sistema: procesos, PTY, metadatos de bloques, configuración y datos de IA. El webview es una capa de presentación **sin acceso al sistema de ficheros ni a la red**.
-2. **Crates de dominio sin Tauri**: todo se puede testear con `cargo test` en headless. `src-tauri` solo cablea y traduce.
-3. **Un único flujo ordenado por sesión**: la salida del PTY y los eventos de bloque viajan por el mismo canal binario, en orden, y así los marcadores caen en la línea exacta.
-4. **La ruta caliente no toca React**: los bytes del PTY van directos a la instancia imperativa de xterm.js, sin pasar por el estado de React.
-5. **Hacer menos**: un dev, side project. Se usan componentes maduros (xterm.js, portable-pty, vte, rusqlite) y solo se construye lo que diferencia al producto (bloques y panel de IA).
+1. **Rust is the source of truth** for everything with system state: processes, PTY, configuration and AI data. The webview is a presentation layer **with no access to the filesystem or the network**.
+2. **Domain crates without Tauri**: everything is testable headless with `cargo test`. `src-tauri` only wires and translates.
+3. **One ordered stream per session**: PTY output and block events travel through the same channel, in order, so markers land on the exact line.
+4. **The hot path never touches React**: PTY bytes go straight to the imperative xterm.js instance, never through React state.
+5. **Do less**: one developer, side project. Use mature components (xterm.js, portable-pty, rusqlite) and only build what makes the product different (blocks and the AI panel).
 
-## 2. Diagrama de componentes
+## 2. Component diagram
 
 ```mermaid
 flowchart LR
-  subgraph OS["Sistema"]
-    SH["Shell zsh/bash/fish<br/>+ scripts de integración"]
+  subgraph OS["System"]
+    SH["Shell zsh/bash/fish<br/>+ integration scripts"]
     AIF["~/.claude/projects/**/*.jsonl"]
     CFG["~/.config/rudex/config.toml<br/>themes/*.toml"]
   end
 
-  subgraph CORE["Rust core (crates de dominio)"]
-    PTY["rudex-pty<br/>spawn · resize<br/>scripts de shell integration"]
-    SES["rudex-session<br/>SessionManager · Coalescer"]
-    AI["rudex-ai-stats<br/>UsageProvider trait<br/>Ingestor · SQLite · Pricing"]
+  subgraph CORE["Rust core (domain crates)"]
+    PTY["rudex-pty<br/>spawn · resize<br/>shell integration scripts"]
+    SES["rudex-session<br/>Session · Coalescer"]
+    AI["rudex-ai-stats<br/>UsageProvider trait<br/>Ingest · SQLite · Pricing"]
     CONF["rudex-config<br/>schema · themes · keymap<br/>hot-reload"]
   end
 
   subgraph APP["src-tauri (rudex-app)"]
     CMD["#[tauri::command] handlers"]
-    CH["ipc::Channel por sesión<br/>(bytes crudos)"]
-    EVT["Eventos globales"]
+    CH["ipc::Channel per session<br/>(raw bytes)"]
+    EVT["Global events"]
     CAP["capabilities/ (allowlist)"]
   end
 
   subgraph FE["React 19 + TS (webview)"]
-    BR["ipc/ bridge tipado<br/>(bindings generados)"]
+    BR["ipc/ typed bridge<br/>(generated types)"]
     XR["TerminalRegistry<br/>xterm.js + WebGL addon"]
-    BD["BlockTracker (OSC 133/7)<br/>+ decoraciones: gutter · fold"]
+    BD["BlockTracker (OSC 133/7)<br/>+ decorations: gutter · fold"]
     ST["Zustand stores<br/>tabs · paneTree · ui · ai"]
-    AIP["AI Stats Panel (lazy)"]
+    AIP["AI usage bar + details (lazy)"]
   end
 
   SH <-->|bytes| PTY
@@ -53,7 +53,7 @@ flowchart LR
   CMD --> CONF
   AI --> EVT
   CONF --> EVT
-  CMD -.tipos TS (ts-rs).-> BR
+  CMD -.TS types (ts-rs).-> BR
 
   CH -->|ArrayBuffer| BR
   EVT --> BR
@@ -65,227 +65,194 @@ flowchart LR
   BR -->|invoke| CMD
 ```
 
-### Ruta caliente (salida)
+### Hot path (output)
 
 ```
-Hilo lector PTY (std::thread, read bloqueante, buffer 64 KiB)
-  └─ Coalescer (bounded mpsc): ocioso → envía en el acto; salida continua → agrupa 4 ms (≤ 256 KiB)
+PTY reader thread (std::thread, blocking read, 64 KiB buffer)
+  └─ Coalescer (bounded mpsc): idle → send at once; continuous output → batch for 4 ms (≤ 256 KiB)
         └─ Channel<InvokeResponseBody::Raw>.send(bytes)  ──►  webview
-              └─ term.write(bytes) ─► parser de xterm ─► registerOscHandler(133 | 7) ─► BlockTracker (marker en la línea exacta)
+              └─ term.write(bytes) ─► xterm parser ─► registerOscHandler(133 | 7) ─► BlockTracker (marker on the exact line)
 ```
 
-- Los OSC de shell integration los interpreta el parser de xterm en el punto exacto del stream, así que los marcadores de bloque caen en su línea sin framing ni un segundo parser (ADR-0002, revisado en F3).
-- Control de flujo por acks: xterm confirma (`session_ack`) los bytes ya parseados y Rust no envía más con > 1 MiB sin confirmar; el lector se bloquea y el PTY frena al programa. Sin esto, Ctrl+C con salida masiva tardaba 3 s (F0).
+- Shell-integration OSC sequences are interpreted by xterm's parser at the exact point of the stream, so block markers land on their line with no framing and no second parser (ADR-0002, revised in F3).
+- Ack-based flow control: xterm acknowledges (`session_ack`) the bytes it has parsed and Rust stops sending with > 1 MiB unacknowledged; the reader blocks and the PTY throttles the program. Without it, Ctrl+C under a flood took 3 s (F0).
 
-### Ruta caliente (entrada)
-`xterm.onData` → `invoke('session_write', { id, data })` → `PtyWriter::write_all`. Es un comando Tauri por pulsación (< 1 ms de overhead medido en v2). Si el benchmark no cumple RNF-02, el plan B es un `Channel` de entrada persistente.
+### Hot path (input)
+`xterm.onData` → `invoke('session_write', { id, data })` → `write_all` on the PTY. One Tauri command per keystroke (< 1 ms overhead). Plan B if RNF-02 were missed: a persistent input `Channel`.
 
-### Arranque (RNF-01: ventana < 250 ms, prompt < 400 ms)
-1. `setup()` de Tauri: se carga la config (síncrono, < 5 ms) y se **pre-lanza la sesión 0** antes de que el webview termine de cargar. Su salida se guarda en un buffer.
-2. La ventana se crea con `backgroundColor` = fondo del tema, así que no hay flash blanco.
-3. El frontend llama a `app_bootstrap()` → `session_attach(0, channel)` y recibe lo que había en el buffer.
-4. El panel de IA y el ingestor se cargan en diferido: el ingestor arranca 500 ms después del primer frame.
+### Startup (RNF-01: window < 250 ms, prompt < 400 ms)
+1. Tauri `setup()`: load the config (synchronous, < 5 ms) and **prespawn session 0** before the webview finishes loading. Its output is buffered.
+2. The window is painted with the theme background, so there is no white flash.
+3. The frontend loads the bundled font, gets the config, then calls `session_attach(0, channel)` and receives the buffered output.
+4. AI usage is deferred: ingest starts 500 ms after setup and the details panel is a lazy chunk.
 
-## 3. Workspace de Cargo
+## 3. Cargo workspace
 
-| Crate | Tipo | Responsabilidad | Dependencias clave | No depende de |
-|-------|------|-----------------|--------------------|---------------|
-| `rudex-pty` | lib | Spawn del shell de login con `portable-pty` (sin trait hasta que haya un segundo backend), entorno del terminal y **shell integration**: scripts embebidos para zsh/bash/fish que emiten OSC 133/7, instalados en el data dir e inyectados por env/args sin tocar dotfiles (ADR-0007). | portable-pty | tauri, tokio |
-| `rudex-session` | lib | `Session` = PTY + hilos lector/emisor/waiter + coalescer + control de flujo por acks. La salida va a un `OutputSink`, así que no depende de Tauri. | rudex-pty, rustix | tauri |
-| `rudex-ai-stats` | lib | Trait `UsageProvider`, `ClaudeCodeProvider`, `Ingestor` (discover → cursor por fichero → parse incremental → upsert), `UsageStore` (SQLite), `PricingTable` (TOML embebido + override), consultas de agregados, `WindowEstimator` (ventanas de 5 h) y watcher con debounce. | rusqlite (bundled), notify, serde_json, time | tauri, red |
-| `rudex-config` | lib | Schema `Config` (serde + defaults + validación con mensajes legibles), `Theme` (paleta ANSI + tokens de UI), `Keymap` (parseo de acordes y detección de conflictos), rutas XDG y macOS y hot-reload. | serde, toml, notify, directories | tauri |
-| `src-tauri` (`rudex-app`) | bin | Plugins mínimos, comandos, canales, eventos, menú, capabilities y `State<AppState>`. Comandos en `session.rs` y `config.rs`. **Sin lógica de dominio.** | tauri 2, todos los anteriores | — |
+| Crate | Kind | Responsibility | Key dependencies | Does not depend on |
+|-------|------|----------------|------------------|--------------------|
+| `rudex-pty` | lib | Login shell spawn with `portable-pty` (no trait until a second backend exists), terminal environment and **shell integration**: embedded zsh/bash/fish scripts that emit OSC 133/7, installed in the data dir and injected through env/args without touching dotfiles (ADR-0007). | portable-pty | tauri, tokio |
+| `rudex-session` | lib | `Session` = PTY + reader/sender/waiter threads + coalescer + ack-based flow control. Output goes to an `OutputSink`, so it does not depend on Tauri. | rudex-pty, rustix | tauri |
+| `rudex-ai-stats` | lib | `UsageProvider` trait, Claude Code provider, incremental ingest (per-file cursor → incremental parse → insert-or-ignore), SQLite store, pricing (embedded TOML + override), aggregate queries and the 5-hour window estimate. | rusqlite (bundled), serde_json, time, toml | tauri, network |
+| `rudex-config` | lib | `Config` schema (serde + defaults + validation with readable messages), `Theme`, `Keymap` (chord parsing and conflict detection), XDG/macOS paths and the hot-reload watcher. | serde, toml, notify, ts-rs | tauri |
+| `src-tauri` (`rudex-app`) | bin | Commands, channels, events, capabilities and managed state (`session.rs`, `config.rs`, `ai.rs`, `bench.rs`). **No domain logic.** | tauri 2, all of the above | — |
 
-Grafo de dependencias, acíclico: `pty, config, ai-stats` → `session (pty)` → `app`. Los bloques viven en el frontend (`src/terminal/blocks.ts`, ADR-0002 revisado). Sin crate `ipc` ni `xtask`: los DTOs de payload viven en el crate que los define (p. ej. `rudex-config`) con `#[derive(TS)]`, y las tareas auxiliares son tests o pasos de CI.
+Acyclic dependency graph: `pty, config, ai-stats` → `session (pty)` → `app`. Blocks live in the frontend (`src/terminal/blocks.ts`, ADR-0002 revised). No `ipc` or `xtask` crate: payload DTOs live in the crate that defines them (e.g. `rudex-config`) with `#[derive(TS)]`, and auxiliary tasks are tests or CI steps.
 
-## 4. Contratos IPC
+## 4. IPC contracts
 
-### 4.1 Commands (request/response, `invoke`)
+### 4.1 Commands (request/response, `invoke`) — as implemented
 
-| Command | Entrada | Salida | Notas |
-|---------|---------|--------|-------|
-| `app_bootstrap` | — | `BootstrapInfo { version, platform, config: ConfigDto, theme: ThemeDto, keymap: KeymapDto, prespawned: Option<SessionId> }` | Una única llamada al arrancar. |
-| `session_create` | `CreateSessionOpts { cwd?, shell?, cols, rows }`, `output: Channel` | `SessionInfo` | |
-| `session_attach` | `id`, `output: Channel` | `SessionInfo` | Para la sesión pre-lanzada; vuelca su buffer. |
-| `session_write` | `id`, `data: String` | `()` | Input del teclado y paste (bracketed lo gestiona xterm). |
-| `session_resize` | `id`, `cols`, `rows`, `cell_px?` | `()` | Con debounce en el frontend (~16 ms). |
-| `session_close` | `id` | `()` | SIGHUP → espera → SIGKILL. |
-| `session_info` | `id` | `SessionInfo` | cwd, título, pid y estado de la integración. |
-| `blocks_list` | `id`, `after?: BlockId`, `limit` | `Vec<BlockDto>` | Rehidratar tras recargar el webview. |
-| `block_rerun` | `id`, `block` | `()` | Escribe el comando en el PTY. |
-| `config_get` | — | `ConfigDto` | |
-| `config_reveal` | — | `()` | Abre el fichero en el editor del sistema desde Rust (`open`/`xdg-open`). |
-| `ai_providers` | — | `Vec<ProviderStatus>` | id, enabled, roots, ficheros, último ingest y errores. |
-| `ai_summary` | `UsageQuery { range, provider?, project?, model? }` | `UsageSummary` | Totales de tokens y coste estimado. |
-| `ai_timeseries` | `UsageQuery`, `bucket: Day \| Hour` | `Vec<UsageBucket>` | |
-| `ai_breakdown` | `UsageQuery`, `by: Project \| Model \| Provider` | `Vec<UsageGroup>` | |
-| `ai_window` | `provider` | `WindowEstimate { start, end, tokens, cost, messages, active_model }` | Etiquetado como estimación. |
-| `ai_reindex` | `provider?` | `()` | Reconstruye desde cero (borra los cursores). |
+| Command | Input | Output | Notes |
+|---------|-------|--------|-------|
+| `config_get` | — | `Loaded { config, theme, keymap, errors }` | Called once at startup; later changes arrive as `config-changed`. |
+| `session_attach` | `id`, `output: Channel` | `SessionInfo { id, shell }` | For the prespawned session; flushes its buffer. |
+| `session_create` | `cols`, `rows`, `output: Channel` | `SessionInfo` | New tab. |
+| `session_write` | `id`, `data: String` | `()` | Keyboard input and paste (xterm handles bracketed paste). |
+| `session_resize` | `id`, `cols`, `rows` | `()` | |
+| `session_ack` | `id`, `bytes` | `()` | Flow control. |
+| `session_close` | `id` | `()` | SIGHUP to the process group, SIGKILL after 500 ms. |
+| `open_url` | `url` | `()` | Only `http(s)`; opened from Rust (`open`/`xdg-open`). |
+| `ai_dashboard` | — | `Dashboard` | Totals, 30-day series, projects, models, 5-hour window, status. |
+| `ai_reindex` | — | `()` | Rebuilds the usage cache from the logs. |
+| `bench_mode`, `bench_mark`, `bench_report` | — | — | Benchmark/smoke harness (`RUDEX_BENCH`). |
 
-Todos devuelven `Result<T, IpcError { code, message }>`, con un `code` enumerado y estable.
+Commands return `Result<T, String>`.
 
-### 4.2 Canal por sesión (`tauri::ipc::Channel<InvokeResponseBody>`, binario)
+### 4.2 Per-session channel (`tauri::ipc::Channel<InvokeResponseBody>`, binary)
 
-Cada mensaje son **bytes crudos del PTY** (ArrayBuffer), agrupados por el coalescer. No hay framing: los eventos de bloque (OSC 133/7) viajan dentro del propio stream y los interpreta el parser de xterm, así que su orden respecto a la salida es exacto por construcción. El fin de sesión llega como evento global `session-exited`.
+Every message is **raw PTY bytes** (ArrayBuffer), batched by the coalescer. No framing: block events (OSC 133/7) travel inside the stream itself and xterm's parser interprets them, so their order relative to the output is exact by construction. Session end arrives as the global `session-exited` event.
 
-### 4.3 Eventos globales (`emit`)
+### 4.3 Global events (`emit`)
 
-| Evento | Payload | Origen |
-|--------|---------|--------|
-| `config://changed` | `{ config, theme, keymap, errors[] }` | watcher de rudex-config |
-| `ai://updated` | `{ provider, newRecords, lastTimestamp }` | Ingestor (con debounce de 1 s) |
-| `ai://error` | `{ provider, message }` | Ingestor |
+| Event | Payload | Source |
+|-------|---------|--------|
+| `config-changed` | `Loaded` | rudex-config watcher |
+| `session-exited` | session id | session waiter |
+| `ai-updated` | — | AI ingest (after new records) |
 
-### 4.4 Generación de tipos
-`ts-rs` genera `src/ipc/bindings/*.ts` (tipos de payload) al ejecutar `cargo test`; los wrappers de comandos están escritos a mano en `src/ipc/commands.ts` (ADR-0004). En CI, un paso tras los tests falla si `src/ipc/bindings` tiene cambios sin commitear. El codec de frames tiene una implementación espejo en TS, cubierta por tests de golden files que se comparten con Rust.
+### 4.4 Type generation
+`ts-rs` writes `src/ipc/bindings/*.ts` (payload types) during `cargo test`; command wrappers are hand-written in `src/ipc/commands.ts` (ADR-0004). A CI step after the tests fails if `src/ipc/bindings` has uncommitted changes.
 
-## 5. Modelo de datos
-
-```rust
-// rudex-session
-pub struct SessionId(u32);
-pub struct Session {
-    id: SessionId,
-    shell: ShellKind,              // Zsh | Bash | Fish | Other(String)
-    pid: u32,
-    size: TermSize,                // cols, rows, cell_px
-    cwd: Option<PathBuf>,          // OSC 7
-    title: String,
-    integration: IntegrationState, // Unknown | Active | Absent (RF-05)
-    state: SessionState,           // Running | Exited { code: Option<i32> }
-    created_at: OffsetDateTime,
-}
-```
+## 5. Data model
 
 ```ts
-// src/terminal/blocks.ts (frontend: ADR-0002 revisado en F3)
+// src/terminal/blocks.ts (frontend: ADR-0002 revised in F3)
 interface Block {
-  id: number;                       // monotónico por terminal
+  id: number;                       // monotonic per terminal
   state: "prompt" | "running" | "finished" | "abandoned";
-  prompt: IMarker; output?: IMarker; end?: IMarker;   // markers de xterm: siguen a su línea al hacer scroll
+  prompt: IMarker; output?: IMarker; end?: IMarker;   // xterm markers: they follow their line as it scrolls
   command?: string; cwd?: string; exitCode?: number;
-  startedAt?: number; finishedAt?: number;            // duración derivada
-  usedAltScreen: boolean;           // vim, claude… → sin salida en el buffer normal: ni plegar ni copiar salida
-  truncated: boolean;               // la scrollback lo ha descartado
+  startedAt?: number; finishedAt?: number;            // duration is derived
+  usedAltScreen: boolean;           // vim, claude… → no output in the normal buffer: no fold, no copy output
+  truncated: boolean;               // dropped by the scrollback
 }
-// La salida no se duplica: se lee del buffer de xterm entre markers.
+// Output is not duplicated: it is read from the xterm buffer between markers.
 ```
 
 ```ts
-// Frontend (layout y UI: su dueño es el frontend; las sesiones, Rust)
-interface Tab { id: TabId; titleOverride?: string; root: PaneNode; activePane: PaneId }
+// The frontend owns layout and UI; Rust owns sessions.
+interface Tab { id: TabId; root: PaneNode; title: string; name?: string }
 type PaneNode =
-  | { kind: "leaf";  id: PaneId; sessionId: SessionId }
-  | { kind: "split"; id: PaneId; dir: "row" | "col"; ratio: number; a: PaneNode; b: PaneNode };
-// MVP: cada Tab tiene un único leaf. Los splits solo añaden UI; el modelo no cambia.
-interface BlockView { blockId: BlockId; startMarker: IMarker; endMarker?: IMarker; collapsed: boolean }
+  | { kind: "leaf"; sessionId: SessionId }
+  | { kind: "split"; dir: "row" | "col"; ratio: number; a: PaneNode; b: PaneNode };
+// Every tab is a single leaf so far; splits only add UI, the model does not change.
 ```
 
 ```rust
 // rudex-ai-stats
-pub struct ProviderId(&'static str);    // "claude-code", "codex", …
 pub struct UsageRecord {
-    provider: ProviderId,
-    dedup_key: String,                   // claude: message.id + requestId
-    timestamp: OffsetDateTime,           // UTC
-    session_id: Option<String>,
-    project: Option<PathBuf>,            // cwd normalizado
-    model: Option<String>,
-    tokens: TokenUsage,
-    reported_cost_usd: Option<f64>,      // si el proveedor lo da (opencode)
-    source: SourceRef,                   // fichero + offset (trazabilidad)
+    pub dedup_key: String,          // Claude Code: message.id + requestId (responses are logged several times)
+    pub ts_ms: i64,
+    pub session: Option<String>,
+    pub project: Option<String>,    // cwd
+    pub model: String,
+    pub tokens: Tokens,
 }
-pub struct TokenUsage { input: u64, output: u64, cache_write: u64, cache_read: u64, reasoning: Option<u64> }
-// El coste se calcula en la consulta con PricingTable, así que un cambio de precios re-tarifica el histórico.
+pub struct Tokens { pub input: u64, pub output: u64, pub cache_write_5m: u64, pub cache_write_1h: u64, pub cache_read: u64 }
+// Cost is computed when queried, so a price change re-prices the whole history.
 ```
 
-### Trait de proveedor
+### Provider trait (as implemented)
 
 ```rust
 pub trait UsageProvider: Send + Sync {
-    fn id(&self) -> ProviderId;
-    fn display_name(&self) -> &str;
-    /// Raíces a vigilar (ya resueltas con el home del usuario y el override de config).
-    fn roots(&self, env: &ProviderEnv) -> Vec<PathBuf>;
-    /// Ficheros fuente actuales bajo las raíces.
-    fn discover(&self, env: &ProviderEnv) -> Result<Vec<SourceFile>, ProviderError>;
-    /// Parseo incremental desde `from`; devuelve el nuevo cursor. Tolerante: las líneas
-    /// desconocidas se cuentan en `stats.skipped`, nunca hacen fallar el fichero.
-    fn ingest(&self, file: &SourceFile, from: Cursor, sink: &mut dyn RecordSink)
-        -> Result<IngestOutcome, ProviderError>;
-    /// Política de ventana de uso, si aplica (Claude: 5 h desde el primer mensaje del bloque).
-    fn window_policy(&self) -> Option<WindowPolicy> { None }
+    fn id(&self) -> &'static str;
+    fn name(&self) -> &'static str;
+    /// Directories to scan (and watch). Missing ones are simply empty.
+    fn roots(&self) -> Vec<PathBuf>;
+    fn wants(&self, path: &Path) -> bool;
+    /// Record, Skip (no usage) or Unrecognized (counted, never fatal).
+    fn parse_line(&self, line: &str) -> Line;
 }
-pub struct Cursor { offset: u64, inode: u64, len_at_read: u64 } // detecta truncado y rotación
 ```
 
-Es síncrono a propósito: es I/O local y se ejecuta en `spawn_blocking`. Registrar un proveedor nuevo es una línea en el `ProviderRegistry`.
+The generic ingest keeps a cursor per file (inode + offset), consumes complete lines only, re-reads a file that shrank or was replaced, and relies on `PRIMARY KEY (provider, dedup_key)` so re-reading never double counts.
 
-### Esquema SQLite (`<data_dir>/rudex/usage.db`)
+### SQLite schema (`<data_dir>/rudex/usage.db`)
 
 ```
-usage_records(id PK, provider, dedup_key, ts, session_id, project, model,
-              input, output, cache_write, cache_read, reasoning, reported_cost,
-              source_path, source_offset, UNIQUE(provider, dedup_key))
-ingest_cursors(provider, path, inode, offset, len, updated_at, PK(provider, path))
-schema_version(v)
-INDEX(ts), INDEX(provider, ts), INDEX(project, ts)
+usage(provider, dedup_key, ts, session, project, model, input, output, cw5, cw1h, cr,
+      PRIMARY KEY (provider, dedup_key)) WITHOUT ROWID
+cursors(provider, path, inode, offset, PRIMARY KEY (provider, path))
+provider_stats(provider PRIMARY KEY, unrecognized, last_ingest)
+INDEX usage(provider, ts)
 ```
 
-Modo WAL. Migraciones con `rusqlite_migration`. La BD es una **caché reconstruible**: borrarla solo cuesta un reindex.
+WAL mode. Versioned with `PRAGMA user_version`: a schema change drops and rebuilds it. The database is a **rebuildable cache**: deleting it only costs a re-ingest.
 
-## 6. Seguridad
+## 6. Security
 
-- **Capabilities** (`src-tauri/capabilities/main.json`): solo `core:default` reducido (window y event) y los permisos autogenerados de **nuestros** comandos. No se incluyen `plugin-fs`, `plugin-shell`, `plugin-http` ni `plugin-opener` en el webview.
-- **CSP**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; font-src 'self'`.
-- **Sin red**: ninguna dependencia con cliente HTTP en el grafo de la app (`cargo deny` con bans: `reqwest`, `hyper`, `ureq`). En CI, un paso del workflow de Linux lanza la app headless bajo `strace -e trace=connect` (Linux) y falla si hay algún `connect` que no sea AF_UNIX.
-- **Escapes**: OSC 52 solo de escritura, con confirmación configurable; OSC 8 solo con esquemas `http(s)`/`file`, abiertos desde Rust tras validar; títulos saneados (control chars y longitud).
-- **Rutas IA**: solo se leen las raíces declaradas por cada proveedor (canonicalizadas y sin seguir symlinks fuera de la raíz).
+- **Capabilities** (`src-tauri/capabilities/main.json`): only the `core:event` and `core:window` defaults plus our own commands. No `plugin-fs`, `plugin-shell`, `plugin-http` or `plugin-opener` in the webview.
+- **CSP**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src ipc: http://ipc.localhost`.
+- **No network**: no HTTP client in the dependency graph (`cargo deny` bans `reqwest`, `hyper`, `ureq`, `isahc`, `curl`). In CI, the Linux smoke job runs the app under `strace -e trace=connect` and fails on any IPv4/IPv6 `connect`.
+- **Escape sequences**: OSC 8 links and detected URLs open only if `http(s)`, through Rust; titles from programs are sanitized (control and bidi characters, max 80); OSC 52 is not supported (programs get no clipboard access).
+- **AI paths**: only the roots declared by each provider are read, and symlinks are not followed.
 
-## 7. Estrategia de tests
+## 7. Test strategy (as implemented)
 
-| Nivel | Qué | Dónde |
-|-------|-----|-------|
-| Unit | FSM de bloques (tabla de transiciones), scanner OSC (fragmentado arbitrario: property tests con `proptest`), codec de frames, parseo de config y keymap, parser JSONL de Claude, precios y ventanas | cada crate |
-| Golden | Fixtures JSONL reales anonimizados por versión de Claude Code; frames binarios compartidos Rust↔TS | `fixtures/` |
-| Integración | PTY real: spawn de `bash --norc` y zsh con la integración, comandos y asserts sobre los `BlockEvent`; ingest sobre un directorio temporal con append incremental | `crates/*/tests/` |
-| Frontend | Vitest: stores, keymap y la FSM de bloques con `@xterm/headless` (parser real) | `src/**/*.test.ts` |
-| E2E (v1) | WebDriver de Tauri (Linux) para el smoke test | `e2e/` |
-| Bench | `criterion` del scanner y el coalescer; harness de throughput (`cat` de 100 MB) y de latencia | `benches/` (`cargo bench`) |
+| Level | What | Where |
+|-------|------|-------|
+| Unit | Config, themes and keymap parsing; Claude Code JSONL parser; pricing; dashboard aggregates and 5-hour windows; URL validation | each crate |
+| Golden | Anonymized Claude Code JSONL fixtures for two log versions; chord vectors shared by Rust and TS | `crates/rudex-ai-stats/fixtures/`, `src/keymap.vectors.json` |
+| Integration | Real PTY: output, exit codes, flow control, SIGHUP/SIGKILL of the process group; real zsh/bash/fish emitting OSC 133/7 with a throwaway HOME; incremental ingest with appends and truncation | `crates/*/tests/`, `crates/rudex-ai-stats/src/ingest.rs` |
+| Frontend | Vitest: tab store, keymap, block state machine on `@xterm/headless` (xterm's real parser), formatting, title sanitizing | `src/**/*.test.ts` |
+| Performance | Session throughput floor and 100 MB ingest budget (ignored by default, run in release in CI); bundle size budget | `crates/*/tests`, `ci.yml` |
+| Smoke | The real app in bench `smoke` mode on macOS and Linux (xvfb), plus `strace` for RNF-07 | `ci.yml`, `scripts/check-smoke.mjs` |
 
 ## 8. ADRs
 
-| # | Decisión | Fichero |
-|---|----------|---------|
-| 0001 | Renderizado: xterm.js (WebGL) en el webview | [adr/0001-rendering.md](adr/0001-rendering.md) |
-| 0002 | Parser VT: xterm.js completo + `vte` en Rust solo para OSC | [adr/0002-vt-parser.md](adr/0002-vt-parser.md) |
-| 0003 | PTY: `portable-pty` detrás de un trait | [adr/0003-pty.md](adr/0003-pty.md) |
-| 0004 | IPC: canal binario ordenado por sesión + commands tipados con specta | [adr/0004-ipc.md](adr/0004-ipc.md) |
-| 0005 | Estado del frontend: Zustand + registro imperativo de terminales | [adr/0005-frontend-state.md](adr/0005-frontend-state.md) |
-| 0006 | Almacenamiento: SQLite (caché) + TOML (config) | [adr/0006-storage.md](adr/0006-storage.md) |
-| 0007 | Shell integration: scripts embebidos e inyección por env | [adr/0007-shell-integration.md](adr/0007-shell-integration.md) |
+| # | Decision | File |
+|---|----------|------|
+| 0001 | Rendering: xterm.js (WebGL) in the webview | [adr/0001-rendering.md](adr/0001-rendering.md) |
+| 0002 | VT parser: xterm.js only (revised in F3: OSC handled in the frontend) | [adr/0002-vt-parser.md](adr/0002-vt-parser.md) |
+| 0003 | PTY: `portable-pty` | [adr/0003-pty.md](adr/0003-pty.md) |
+| 0004 | IPC: ordered binary channel per session + typed commands | [adr/0004-ipc.md](adr/0004-ipc.md) |
+| 0005 | Frontend state: Zustand + imperative terminal registry | [adr/0005-frontend-state.md](adr/0005-frontend-state.md) |
+| 0006 | Storage: SQLite (cache) + TOML (config) | [adr/0006-storage.md](adr/0006-storage.md) |
+| 0007 | Shell integration: embedded scripts injected through env | [adr/0007-shell-integration.md](adr/0007-shell-integration.md) |
 
-## 9. Desviaciones aplicadas al implementar
-| Fase | Desviación | Motivo |
-|------|------------|--------|
-| F1 | `rudex-pty` sin trait `PtyBackend`: funciones sobre portable-pty | Hay un solo backend; el trait llega si aparece un segundo. |
-| F1 | `rudex-term` sin codec de frames todavía | En F1 solo viajan bytes de salida; el framing llega en F3 con los eventos de bloque. |
-| F1 | Sin tauri-specta: wrappers TS a mano en `src/ipc/commands.ts` | tauri-specta no tipa el canal binario y en F1 solo hay 5 comandos con argumentos primitivos. Entra en F2 con los DTOs de config. |
-| F1 | Shell que termina → la app se cierra | Ventana única; en F2 se cerrará la pestaña. |
-| F2 | ts-rs en lugar de tauri-specta (solo tipos de payload) | tauri-specta sigue en RC y no tipa el canal binario (ADR-0004). |
-| F2 | Título de pestaña: OSC 0/2 o el nombre del shell | El proceso en primer plano necesita `libproc` (`unsafe`) en macOS; se aplaza. |
-| F2 | Shell que termina → se cierra su pestaña; la última cierra la app | Comportamiento estándar de los terminales con pestañas. |
-| F3 | **Bloques en el frontend** (xterm `registerOscHandler`); sin `rudex-term`, `rudex-blocks` ni framing | Decisión del usuario (ADR-0002 revisado): el parser de xterm ya sitúa el OSC en su línea; la mitad de código. Los bloques no sobreviven a recargar el webview. |
-| F3 | Plegar = capa que tapa la salida; el espacio se mantiene | xterm no puede ocultar líneas de su grid; un pliegue real exige renderer propio (ADR-0001). |
-| F3 | bash < 4.4 (el de macOS) sin bloques | No tiene `PS0`: no se distingue un comando de un Enter vacío. zsh, fish y bash ≥ 4.4 tienen bloques completos. |
-| F4 | `UsageProvider` por líneas (`roots`, `wants`, `parse_line`); el `Ingestor` genérico lleva cursores y SQLite | Menos código por proveedor: Codex y Gemini también escriben JSONL. Se ampliará si un proveedor no es por líneas (opencode). |
-| F4 | Un solo comando `ai_dashboard` (+ `ai_reindex`) en lugar de `ai_summary`/`ai_timeseries`/`ai_breakdown`/`ai_window`/`ai_providers` | El panel lo pide todo a la vez; una consulta de ~3 ms con datos reales. |
-| F4 | Esquema SQLite versionado con `PRAGMA user_version`; si cambia, se borra y se reconstruye | Es una caché derivada de los logs: no hace falta `rusqlite_migration`. |
-| F4 | Contexto largo con umbral fijo de 100K tokens de prompt | Es el único caso en la tabla de precios (Haiku 5.5) y permite agrupar en SQL. |
-| F5 | Presupuestos de rendimiento como **umbrales absolutos holgados** (bundle ≤ 750 KB, sesión ≥ 12 MiB/s, ingesta de 100 MB < 3 s, arranque en el smoke < 1,5 s en macOS y < 5 s en Linux bajo xvfb) en lugar de «regresión > 10 %» | En runners compartidos el ruido supera el 10 %. Las cifras se publican en el resumen del job para ver la tendencia. |
-| F5 | OSC 52 sin soporte (ni lectura ni escritura del portapapeles) | Más seguro que «escritura con confirmación», y nadie lo ha pedido. xterm 6 lo ignora sin `addon-clipboard`. |
-| F5 | macOS firmado *ad-hoc* y sin notarizar; Homebrew aplazado | No hay cuenta de Apple Developer. Los casks oficiales exigen notarización. |
-| F5 | El cuello de botella del throughput es la lectura del PTY de macOS (~36 MiB/s solo la sesión), no xterm (~80 MiB/s) | Medido con `crates/rudex-session/tests/throughput.rs`. Si hiciera falta más, se optimizaría la lectura (buffers reutilizados, lecturas mayores). |
+## 9. Deviations applied while implementing
+| Phase | Deviation | Reason |
+|-------|-----------|--------|
+| F1 | `rudex-pty` without a `PtyBackend` trait: functions over portable-pty | Only one backend; the trait comes if a second one appears. |
+| F1 | No frame codec in `rudex-term` yet | In F1 only output bytes travel; framing was planned for F3 with block events (later dropped, see F3). |
+| F1 | No tauri-specta: hand-written TS wrappers in `src/ipc/commands.ts` | tauri-specta cannot type the binary channel and F1 had only 5 commands with primitive arguments. |
+| F1 | A shell that exits closes the app | Single window; from F2 it closes its tab. |
+| F2 | ts-rs instead of tauri-specta (payload types only) | tauri-specta is still an RC and cannot type the binary channel (ADR-0004). |
+| F2 | Tab title: OSC 0/2 or the shell name | The foreground process needs `libproc` (`unsafe`) on macOS; postponed. |
+| F2 | A shell that exits closes its tab; the last one closes the app | Standard behavior of tabbed terminals. |
+| F3 | **Blocks in the frontend** (xterm `registerOscHandler`); no `rudex-term`, `rudex-blocks` or framing | User decision (ADR-0002 revised): xterm's parser already places the OSC on its line; half the code. Blocks do not survive a webview reload. |
+| F3 | Fold = an overlay that covers the output; the space remains | xterm cannot hide lines of its grid; a real fold needs our own renderer (ADR-0001). |
+| F3 | bash < 4.4 (the macOS one) has no blocks | No `PS0`: a command cannot be told apart from an empty Enter. zsh, fish and bash ≥ 4.4 have full blocks. |
+| F4 | Line-based `UsageProvider` (`roots`, `wants`, `parse_line`); the generic ingest owns cursors and SQLite | Less code per provider: Codex and Gemini also write JSONL. To be extended if a provider is not line-based (opencode). |
+| F4 | A single `ai_dashboard` command (+ `ai_reindex`) instead of `ai_summary`/`ai_timeseries`/`ai_breakdown`/`ai_window`/`ai_providers` | The panel asks for everything at once; ~3 ms with real data. |
+| F4 | SQLite schema versioned with `PRAGMA user_version`; on change it is dropped and rebuilt | It is a cache derived from the logs: no need for `rusqlite_migration`. |
+| F4 | Long context with a fixed 100K prompt-token threshold | The only case in the price table (Haiku 5.5), and it lets SQL group by it. |
+| F4 | AI usage as a fixed bottom bar + overlay details instead of a side panel | A side panel resized the terminal (shell redraw and reflow on every toggle). |
+| F5 | Performance budgets as **generous absolute floors** (bundle ≤ 750 KB, session ≥ 12 MiB/s, 100 MB ingest < 3 s, smoke startup < 1.5 s on macOS and < 5 s on Linux under xvfb) instead of "regression > 10 %" | On shared runners the noise exceeds 10 %. The numbers go to the job summary to watch the trend. |
+| F5 | No OSC 52 support (programs can neither read nor write the clipboard) | Safer than "write with confirmation", and nobody asked for it. xterm 6 ignores it without `addon-clipboard`. |
+| F5 | macOS signed *ad hoc*, not notarized; Homebrew postponed | No Apple Developer account. Official casks require notarization. |
+| F5 | The throughput bottleneck is the macOS PTY read (~36 MiB/s for the session alone), not xterm (~80 MiB/s) | Measured with `crates/rudex-session/tests/throughput.rs`. If more is needed, optimize the read (reused buffers, larger reads). |
 
-## 10. Fuera de alcance (explícito)
-Bloques tipo tarjeta y editor de input propio · Windows/ConPTY · proveedores remotos o APIs · sync entre máquinas · bloques sobre ssh (sin integración remota se degrada a RF-05) · renderer nativo (wgpu) · updater dentro de la app (por la regla de "sin red") · restaurar el scrollback.
+## 10. Out of scope (explicit)
+Card-style blocks and a custom input editor · Windows/ConPTY · remote providers or APIs · sync between machines · blocks over ssh (without remote integration it degrades to RF-05) · native renderer (wgpu) · in-app updater (the "no network" rule) · restoring the scrollback.

@@ -1,121 +1,121 @@
 # Rudex
 
-Emulador de terminal minimalista para macOS y Linux, con **bloques de comandos** y un **panel de uso de asistentes de IA** (Claude Code) que lee solo archivos locales. Construido con Rust, Tauri v2 y React.
+A minimal terminal emulator for macOS and Linux with **command blocks** and an **AI assistant usage panel** (Claude Code) that only reads local files. Built with Rust, Tauri v2 and React.
 
-- **Terminal real:** PTY nativo, tu shell de login, xterm.js con WebGL (y vuelta al renderer DOM si WebGL falla).
-- **Bloques:** cada comando es un bloque con su estado (exit code, duración, cwd). Puedes navegar entre ellos, copiar el comando o la salida, plegarlos y volver a ejecutarlos. Funciona con zsh, fish y bash ≥ 4.4, sin tocar tus dotfiles.
-- **Pestañas, temas, atajos y configuración** en TOML, con recarga en caliente.
-- **Uso de IA:** tokens, coste estimado, ventana de 5 h e histórico por día, proyecto y modelo, sacados de `~/.claude/projects`.
-- **Privacidad:** nada sale del equipo (ver más abajo).
+- **A real terminal:** native PTY, your login shell, xterm.js with WebGL (falling back to the DOM renderer if WebGL fails).
+- **Blocks:** every command is a block with its status (exit code, duration, cwd). Navigate between them, copy the command or the output, fold and re-run them. Works with zsh, fish and bash ≥ 4.4, without touching your dotfiles.
+- **Tabs, themes, keybindings and configuration** in TOML, with hot-reload.
+- **AI usage:** tokens, estimated cost, the 5-hour window and history by day, project and model, read from `~/.claude/projects`.
+- **Privacy:** nothing leaves your machine (see below).
 
-Estado: **v0.4** (MVP). Diseño y decisiones en [`docs/`](docs/).
+Status: **v0.4** (MVP). Design and decisions in [`docs/`](docs/).
 
-## Instalación
+## Install
 
-Descarga el instalador de la página de [Releases](https://github.com/panyu1512/rudex/releases).
+Download the installer from the [Releases](https://github.com/panyu1512/rudex/releases) page.
 
-### macOS (13 o superior, Apple Silicon e Intel)
-Abre el `.dmg` y arrastra **Rudex** a Aplicaciones.
+### macOS (13 or later, Apple Silicon and Intel)
+Open the `.dmg` and drag **Rudex** to Applications.
 
-La app está firmada *ad-hoc* pero **no está notarizada**, porque no hay cuenta de Apple Developer. La primera vez, macOS la bloqueará:
-- haz **clic derecho sobre Rudex.app → Abrir → Abrir**, o
-- ve a **Ajustes del Sistema → Privacidad y seguridad → «Abrir igualmente»**.
+The app is signed *ad hoc* but **not notarized**, because there is no Apple Developer account. The first time, macOS will block it:
+- **right-click Rudex.app → Open → Open**, or
+- go to **System Settings → Privacy & Security → "Open Anyway"**.
 
-Si prefieres la terminal: `xattr -dr com.apple.quarantine /Applications/Rudex.app`.
+From a terminal: `xattr -dr com.apple.quarantine /Applications/Rudex.app`.
 
-### Linux (Ubuntu 22.04 o superior, o equivalente; Wayland o X11)
+### Linux (Ubuntu 22.04 or later, or equivalent; Wayland or X11)
 - **AppImage:** `chmod +x Rudex_*.AppImage && ./Rudex_*.AppImage`
 - **Debian/Ubuntu:** `sudo apt install ./rudex_*.deb`
 - **Fedora:** `sudo dnf install ./rudex-*.rpm`
 
-Necesita WebKitGTK 4.1, que el `.deb` y el `.rpm` instalan como dependencia.
+Requires WebKitGTK 4.1, which the `.deb` and `.rpm` install as a dependency.
 
-## Compilar desde el código fuente
+## Build from source
 
-Requisitos: Rust estable, Node ≥ 22 y, en Linux, `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf`.
+Requirements: stable Rust, Node ≥ 22 and, on Linux, `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf`.
 
 ```sh
 npm ci
-npm run tauri dev      # desarrollo
-npm run tauri build    # instaladores en target/release/bundle/
+npm run tauri dev      # development
+npm run tauri build    # installers in target/release/bundle/
 ```
 
-Comprobaciones (las mismas que la CI):
+Checks (the same as CI):
 ```sh
 npm run lint && npm run typecheck && npm test
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-npm run bench          # benchmark de la app real (la ventana tiene que estar visible)
+npm run bench          # benchmark of the real app (keep the window visible)
 ```
 
-## Configuración
+## Configuration
 
-`~/.config/rudex/config.toml` (o `$XDG_CONFIG_HOME/rudex/config.toml`) se crea la primera vez con todas las opciones comentadas. Los cambios se aplican al guardar. Si el fichero tiene un error, la app lo muestra con su número de línea y sigue funcionando con la última configuración válida.
+`~/.config/rudex/config.toml` (or `$XDG_CONFIG_HOME/rudex/config.toml`) is created on first launch with every option commented out. Changes apply on save. If the file has an error, the app shows it with its line number and keeps running with the last valid configuration.
 
 ```toml
-theme = "rudex-dark"            # "rudex-light", o un fichero en ~/.config/rudex/themes/<nombre>.toml
+theme = "rudex-dark"            # "rudex-light", or a file in ~/.config/rudex/themes/<name>.toml
 
 [font]
 family = "'Geist Mono', Menlo, monospace"
 size = 13
 
 [shell]
-integration = true              # bloques de comandos (pestañas nuevas)
+integration = true              # command blocks (new tabs)
 
 [keybindings]
-"cmd+k" = "new_tab"             # tus atajos sustituyen a los predeterminados
+"cmd+k" = "new_tab"             # your bindings override the defaults
 ```
 
-**Temas:** un TOML con los colores en `#rrggbb` (`background`, `foreground`, `cursor`, `selectionBackground` y los 16 ANSI: `black` … `brightWhite`). Usa como plantilla [`crates/rudex-config/themes/rudex-dark.toml`](crates/rudex-config/themes/rudex-dark.toml).
+**Themes:** a TOML file with `#rrggbb` colors (`background`, `foreground`, `cursor`, `selectionBackground` and the 16 ANSI colors: `black` … `brightWhite`). Use [`crates/rudex-config/themes/rudex-dark.toml`](crates/rudex-config/themes/rudex-dark.toml) as a template.
 
-**Precios del coste estimado:** se pueden sobrescribir por modelo en `~/.config/rudex/pricing.toml`, con el mismo formato que [`crates/rudex-ai-stats/pricing.toml`](crates/rudex-ai-stats/pricing.toml).
+**Prices for the estimated cost:** override them per model in `~/.config/rudex/pricing.toml`, with the same format as [`crates/rudex-ai-stats/pricing.toml`](crates/rudex-ai-stats/pricing.toml).
 
-### Atajos predeterminados
+### Default keybindings
 
-| Acción | macOS | Linux |
+| Action | macOS | Linux |
 |---|---|---|
-| Nueva pestaña / cerrar | ⌘T / ⌘W | Ctrl+Shift+T / Ctrl+Shift+W |
-| Pestaña siguiente / anterior | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |
-| Mover pestaña | ⇧⌘← / ⇧⌘→ | Ctrl+Shift+RePág / AvPág |
-| Renombrar pestaña | ⇧⌘R | Ctrl+Shift+R |
-| Buscar en el historial | ⌘F | Ctrl+Shift+F |
-| Bloque anterior / siguiente | ⌘↑ / ⌘↓ | Ctrl+Shift+↑ / ↓ |
-| Copiar salida / comando del bloque | ⇧⌘O / ⇧⌘X | Ctrl+Shift+O / Ctrl+Shift+X |
-| Plegar bloque | ⇧⌘F | Ctrl+Shift+E |
-| Volver a ejecutar el bloque | ⇧⌘Enter | Ctrl+Shift+Enter |
-| Detalles de uso de IA | ⇧⌘A | Ctrl+Shift+A |
-| Zoom + / − / restablecer | ⌘= / ⌘− / ⌘0 | Ctrl+= / Ctrl+− / Ctrl+0 |
-| Copiar / pegar | ⌘C / ⌘V | Ctrl+Shift+C / Ctrl+Shift+V |
+| New tab / close | ⌘T / ⌘W | Ctrl+Shift+T / Ctrl+Shift+W |
+| Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |
+| Move tab | ⇧⌘← / ⇧⌘→ | Ctrl+Shift+PageUp / PageDown |
+| Rename tab | ⇧⌘R | Ctrl+Shift+R |
+| Find in scrollback | ⌘F | Ctrl+Shift+F |
+| Previous / next block | ⌘↑ / ⌘↓ | Ctrl+Shift+↑ / ↓ |
+| Copy block output / command | ⇧⌘O / ⇧⌘X | Ctrl+Shift+O / Ctrl+Shift+X |
+| Fold block | ⇧⌘F | Ctrl+Shift+E |
+| Re-run block | ⇧⌘Enter | Ctrl+Shift+Enter |
+| AI usage details | ⇧⌘A | Ctrl+Shift+A |
+| Zoom in / out / reset | ⌘= / ⌘− / ⌘0 | Ctrl+= / Ctrl+− / Ctrl+0 |
+| Copy / paste | ⌘C / ⌘V | Ctrl+Shift+C / Ctrl+Shift+V |
 
 ## Shell integration
 
-Para los bloques, Rudex carga unos scripts (zsh, bash, fish) que emiten las secuencias estándar OSC 133 y OSC 7. **No modifica ningún dotfile:** los inyecta al lanzar el shell mediante `ZDOTDIR`, `--init-file` o `XDG_DATA_DIRS`, y tu configuración se carga como siempre. Se puede desactivar con `[shell] integration = false`. Funciona con oh-my-zsh, powerlevel10k y starship, que la CI prueba.
+For blocks, Rudex loads small scripts (zsh, bash, fish) that emit the standard OSC 133 and OSC 7 sequences. **It does not modify any dotfile:** the scripts are injected when the shell starts, through `ZDOTDIR`, `--init-file` or `XDG_DATA_DIRS`, and your own configuration loads as usual. Turn it off with `[shell] integration = false`. It works with oh-my-zsh, powerlevel10k and starship, which CI tests.
 
-Límites conocidos:
-- **bash 3.2**, el que trae macOS, no tiene bloques (le falta `PS0`).
-- **Plegar** tapa la salida pero no recupera su espacio.
-- Los bloques **no sobreviven a recargar la ventana**.
+Known limits:
+- **bash 3.2**, the one macOS ships, gets no blocks (it has no `PS0`).
+- **Folding** covers the output but does not reclaim its space.
+- Blocks **do not survive reloading the window**.
 
-## Privacidad
+## Privacy
 
-Rudex **no hace ninguna conexión de red**:
-- No incluye clientes HTTP: `cargo deny` lo prohíbe.
-- No hay telemetría ni actualizaciones automáticas.
-- La CI ejecuta la app en Linux bajo `strace` y falla si aparece cualquier `connect()` a IPv4 o IPv6.
+Rudex **makes no network connections**:
+- It includes no HTTP client: `cargo deny` forbids them.
+- There is no telemetry and no automatic update.
+- CI runs the app on Linux under `strace` and fails on any IPv4 or IPv6 `connect()`.
 
-El panel de IA lee **solo** `~/.claude/projects/**/*.jsonl` y guarda una caché reconstruible en:
+The AI panel reads **only** `~/.claude/projects/**/*.jsonl` and keeps a rebuildable cache in:
 - macOS: `~/Library/Application Support/rudex/usage.db`
 - Linux: `~/.local/share/rudex/usage.db`
 
-Lo que almacena son contadores de tokens, modelo, fecha y carpeta del proyecto, **nunca el contenido de las conversaciones**.
+It stores token counts, model, date and project folder, **never the content of your conversations**.
 
-En cuanto a seguridad del terminal:
-- los enlaces (OSC 8 y URLs detectadas) solo se abren si son `http`/`https`;
-- los títulos que envían los programas se sanean;
-- un programa **no puede leer ni escribir tu portapapeles**, porque OSC 52 no está soportado.
+Terminal security:
+- links (OSC 8 and detected URLs) only open if they are `http`/`https`;
+- titles sent by programs are sanitized;
+- programs **cannot read or write your clipboard**, because OSC 52 is not supported.
 
-## Licencia
+## License
 
-Doble licencia: [MIT](LICENSE-MIT) o [Apache-2.0](LICENSE-APACHE), a tu elección.
+Dual-licensed: [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
 
-- La tipografía Geist Mono se incluye bajo la SIL Open Font License ([texto](src/assets/fonts/GeistMono-OFL.txt)).
-- El icono de Claude procede de Simple Icons (CC0). «Claude» es una marca de Anthropic y aquí solo identifica la fuente de los datos.
+- The Geist Mono typeface is included under the SIL Open Font License ([text](src/assets/fonts/GeistMono-OFL.txt)).
+- The Claude icon comes from Simple Icons (CC0). "Claude" is a trademark of Anthropic and is used here only to identify the source of the data.

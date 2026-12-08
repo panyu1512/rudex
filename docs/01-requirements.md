@@ -1,98 +1,90 @@
-# Rudex — 01. Análisis de requisitos (validado)
+# Rudex — 01. Requirements analysis (validated)
 
-## Contexto
-Repo `rudex` vacío (greenfield): solo `.agents/skills` (rust-skills, software-architecture, typescript-advanced-types) y `skills-lock.json`. No hay código que reutilizar. Este documento es el **Entregable 1**; los entregables 2–4 (arquitectura, roadmap, estructura/stubs) se producirán **solo tras tu validación**, uno a uno. No se escribirá código de implementación.
-
----
-
-## 1. Requisitos funcionales (refinados)
-
-| ID | Requisito | Detalle / criterio verificable |
-|----|-----------|-------------------------------|
-| RF-01 | PTY nativo | Spawn de shell login (zsh/bash/fish) con `TERM=xterm-256color`, `COLORTERM=truecolor`; resize (SIGWINCH), señales, cierre limpio y recolección del proceso hijo. |
-| RF-02 | Emulación VT/ANSI completa | SGR 256/truecolor, alt-screen (vim, htop, **Claude Code/Codex son TUIs**), bracketed paste, mouse reporting (SGR 1006), OSC 8 hyperlinks, OSC 52 clipboard (con permiso), Unicode/emoji/grafemas anchos, ligaduras opcionales. |
-| RF-03 | Shell integration | Scripts inyectados automáticamente (zsh vía `ZDOTDIR`, bash vía `--rcfile`, fish vía `XDG_DATA_DIRS`/`vendor_conf.d`) que emiten OSC 133 A/B/C/D y OSC 7 (cwd). Debe convivir con starship, powerlevel10k, oh-my-zsh. |
-| RF-04 | Bloques de comandos | Bloque = prompt + comando + salida + metadatos (exit code, inicio/fin, duración, cwd, shell). Operaciones: navegar (prev/next), seleccionar, copiar comando / salida / ambos, colapsar/expandir, re-ejecutar. Estado visual (ok/error/en curso). |
-| RF-05 | Degradación sin integración | Si el shell no emite OSC 133 (ssh remoto, `sudo -s`, shell desconocido) → modo terminal clásico sin bloques, sin romper nada. |
-| RF-06 | Pestañas | Crear/cerrar/reordenar/renombrar; título dinámico (OSC 0/2 o proceso en primer plano). Modelo interno preparado para **árbol de paneles** (split) aunque la UI del MVP solo exponga pestañas. |
-| RF-07 | Panel IA: métricas | Tokens input/output/cache-write/cache-read, coste estimado, modelo activo, nº de sesiones/mensajes; agregación por día, proyecto, modelo y proveedor. |
-| RF-08 | Panel IA: ventana de uso | Estimación de consumo en la ventana de límite (p. ej. bloques de 5 h de Claude) y "sesión actual". Marcado explícitamente como **estimación**. |
-| RF-09 | Proveedores pluggables | Trait Rust por proveedor (descubrimiento de fuentes, parseo incremental, normalización a `UsageRecord`). Activables/desactivables por config. |
-| RF-10 | Correlación pestaña ↔ sesión IA | (Deseable) detectar que en una pestaña corre `claude`/`codex`/… (árbol de procesos + cwd) y mostrar métricas en vivo de esa sesión. |
-| RF-11 | Configuración TOML | `~/.config/rudex/config.toml` con validación, valores por defecto, hot-reload, errores legibles. |
-| RF-12 | Temas | Paletas (16 ANSI + fg/bg/cursor/selection) + tokens de UI; temas en ficheros TOML importables. |
-| RF-13 | Atajos | Keymap declarativo, conflictos detectados, defaults por plataforma (⌘ en macOS, Ctrl+Shift en Linux). |
-| RF-14 | Básicos de terminal | Búsqueda en scrollback, selección/copia, URLs clicables, zoom de fuente, scrollback configurable. |
-
-## 2. Requisitos no funcionales
-
-| ID | Requisito | Métrica objetivo / cómo se mide |
-|----|-----------|--------------------------------|
-| RNF-01 | Arranque | Ventana visible con el fondo del tema en < 250 ms; prompt usable en < 400 ms en macOS con Apple Silicon (medido en frío). Linux: se fija tras la medición de F0. |
-| RNF-02 | Latencia de input | Tecla→píxel p95 < 16 ms (1 frame a 60 Hz); objetivo stretch < 8 ms. Medido con `typometer`-like harness. |
-| RNF-03 | Throughput | `cat` de 100 MB / `yes` durante 10 s sin congelar la UI; UI a ≥ 55 fps durante flood; memoria acotada por scrollback. |
-| RNF-04 | Scroll | Scroll suave con 100k+ líneas de scrollback y miles de bloques (virtualización). |
-| RNF-05 | Modularidad | Workspace Cargo; crates de dominio **sin dependencia de Tauri**, testeables con `cargo test` headless. |
-| RNF-06 | Seguridad | Capabilities Tauri en allowlist mínima (sin `fs`, `shell`, `http` plugins expuestos al webview); CSP estricta; IPC tipado; lectura de datos IA solo en Rust, solo local, sin telemetría. |
-| RNF-07 | Privacidad | Cero tráfico de red saliente por defecto (verificable en CI con test de sandbox/`nettop`/strace). |
-| RNF-08 | Calidad | `clippy -D warnings` (pedantic selectivo), `rustfmt`, `eslint` + `tsc --noEmit` strict, tests unit + integración (PTY real en CI), CI matrix macOS (arm64) + Linux (x86_64). |
-| RNF-09 | Portabilidad | macOS ≥ 13, Linux con WebKitGTK 4.1 (X11 y Wayland). |
-| RNF-10 | Observabilidad interna | `tracing` con niveles; log local rotado; nada remoto. |
-
-## 3. Supuestos
-
-1. Un único dev, side project; las estimaciones serán relativas (puntos/T-shirt).
-2. Uso local mono-usuario; no hay sincronización entre máquinas.
-3. Los formatos de log de los CLIs de IA **no son contratos públicos** y cambiarán; se aceptan parsers versionados y tolerantes.
-4. Fuentes de datos IA candidatas (a validar en el entregable 2):
-   - **Claude Code**: `~/.claude/projects/<cwd-slug>/<session>.jsonl` → `message.usage` (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`), `message.model`, `timestamp`, `cwd`, `sessionId`. Deduplicar por `message.id`/`requestId`.
-   - **Codex CLI**: `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` → eventos `token_count` (acumulados; hay que diferenciar), modelo en `turn_context`.
-   - **Gemini CLI**: `~/.gemini/tmp/<project-hash>/` (chats/logs) y telemetría local opcional a fichero; cobertura de tokens parcial.
-   - **opencode**: `~/.local/share/opencode/storage/` (JSON por mensaje con `tokens` y `cost`).
-   - Precios: tabla local versionada (TOML embebido + override de usuario), nunca descargada automáticamente.
-5. El "uso de la ventana de límite" no está expuesto localmente → se **estima** a partir de los registros.
-6. Distribución inicial: binarios firmados macOS (.dmg) y Linux (AppImage/.deb); auto-update fuera del MVP.
-
-## 4. Riesgos
-
-| # | Riesgo | Prob. | Impacto | Mitigación |
-|---|--------|-------|---------|-----------|
-| R1 | **Bloques vs. renderizado**: un emulador clásico es una única rejilla; los bloques estilo "tarjeta" requieren segmentar el grid por OSC 133, y chocan con alt-screen, reflow y salidas que reescriben líneas previas. | Alta | Alto | Decisión central del ADR de render (xterm.js + decorations/markers vs. `alacritty_terminal` en Rust con grid por bloque). Spike técnico previo al MVP. |
-| R2 | **Throughput IPC Tauri**: eventos JSON saturan con floods. | Alta | Alto | `tauri::ipc::Channel` con payload binario, coalescing por frame (~8–16 ms), back-pressure en el lector PTY. |
-| R3 | **WebKitGTK en Linux**: WebGL/Canvas más lento, bugs de compositing (Wayland/NVIDIA), arranque más lento → RNF-01/02 en riesgo. | Alta | Alto | Benchmark temprano; fallback renderer Canvas/DOM; documentar `WEBKIT_DISABLE_DMABUF_RENDERER`. |
-| R4 | Arranque RNF-01 con webview + bundle React. | Media | Medio | Ventana pre-pintada con color de tema, spawn del PTY en paralelo a la carga del webview, bundle mínimo con code-splitting (panel IA lazy). |
-| R5 | Formatos de logs IA cambian sin aviso. | Alta | Medio | Parsers tolerantes (`serde` con campos opcionales), tests con fixtures por versión, métrica de "líneas no reconocidas". |
-| R6 | Shell integration rompe configuraciones del usuario (p10k instant prompt, starship, plugins). | Media | Medio | Inyección no invasiva y encadenada al rc original; opt-out; matriz de tests con prompts populares. |
-| R7 | Coste estimado incorrecto (precios cambian, tiers, caché, batch). | Alta | Bajo | Etiquetar "estimado", tabla de precios versionada y editable. |
-| R8 | Ficheros IA grandes (GB de JSONL). | Media | Medio | Ingesta incremental por offset + índice SQLite; watcher con debounce. |
-| R9 | Firma/notarización macOS y sandbox limitan acceso a `~/.claude` etc. | Media | Medio | Distribuir fuera de App Store (sin App Sandbox), con hardened runtime. |
-| R10 | Seguridad de secuencias de escape (OSC 52, hyperlinks, títulos maliciosos). | Media | Medio | OSC 52 lectura deshabilitada, escritura con confirmación; sanitizar títulos/URLs. |
-
-## 5. Decisiones ya tomadas (respuestas recibidas)
-- **Bloques**: terminal clásico + bloques como decoraciones OSC 133 sobre el scrollback (gutter, colapsar, copiar). Las tarjetas estilo Warp quedan fuera del alcance → R1 baja a impacto medio.
-- **Red**: solo local, **absoluto**. Ningún proveedor remoto; ventana de límite y coste siempre estimados. RNF-07 pasa a ser un test de CI obligatorio.
-- **IA en el MVP**: solo **Claude Code**. Codex, Gemini y opencode pasan a v1, pero el trait se diseña desde el inicio para ellos.
-- **Equipo**: 1 dev, side project → roadmap en hitos pequeños y entregables, con estimación en T-shirt sizes y spikes acotados.
-
-## 6. Preguntas abiertas → resueltas (criterio: lo estándar en terminales actuales)
-
-| # | Pregunta | Decisión | Por qué |
-|---|----------|----------|---------|
-| 1 | Linux de referencia | Ubuntu 24.04 LTS y Fedora estable, **Wayland primero** (GNOME/KDE) y X11 soportado. WebKitGTK 4.1 como único webview. Paquetes: AppImage, .deb y .rpm (los que genera el bundler de Tauri). | Es lo que soporta Tauri v2 de serie y lo que usan Ghostty o WezTerm. |
-| 2 | Licencia | **MIT OR Apache-2.0** (dual). | Es la convención del ecosistema Rust y es compatible con xterm.js (MIT), vte y portable-pty. |
-| 3 | Restaurar sesiones en v1 | Solo el **layout de pestañas y el cwd** de cada pestaña. El scrollback no. | Es lo que hacen Ghostty y WezTerm. Restaurar el contenido obligaría a serializar buffers y guardar en disco salidas que pueden ser sensibles. |
-| 4 | ssh con bloques | **Fuera de alcance.** En remoto se degrada a terminal clásico (RF-05). | Hace falta instalar la integración en el host remoto. Kitty y Ghostty lo ofrecen como extra posterior. |
-| 5 | Auto-update | **Sin updater en la app.** Distribución por GitHub Releases, Homebrew cask y los paquetes .deb/.rpm; las actualizaciones las gestiona el gestor de paquetes. | La regla "nada sale del equipo" es absoluta, y un updater hace peticiones de red. |
-| — | Salida de bloque en Rust | Se queda en el buffer de xterm. Si el scrollback la descarta, el bloque se marca como "truncado". | Es el estándar de las implementaciones con decoraciones (VS Code, iTerm2). Evita duplicar memoria. |
-| — | tauri-specta (RC) | Se usa. Plan B: `ts-rs` con wrappers escritos a mano. | Es el generador de bindings de facto para Tauri v2. |
-| — | Riesgo WebKitGTK | La **Fase 0** del roadmap es una prueba técnica corta con benchmark de rendimiento y latencia. | Es el mayor riesgo técnico. |
+## Context
+The `rudex` repo started empty (greenfield): only `.agents/skills` and `skills-lock.json`, no code to reuse. This document was **Deliverable 1**; deliverables 2–4 (architecture, roadmap, structure/stubs) were produced one at a time, each **after validation**.
 
 ---
 
-## Siguientes pasos (tras tu validación)
-- **Entregable 2 – Arquitectura**: diagrama de componentes, workspace Cargo (`rudex-pty`, `rudex-term`, `rudex-blocks`, `rudex-ai-stats`, `rudex-config`, `rudex-session`, `src-tauri`), contratos IPC (commands/events/channels), modelo de datos (Session, Tab, PaneTree, Block, UsageRecord) y ADRs (render, parser VT, estado frontend, almacenamiento). → parar y pedir validación.
-- **Entregable 3 – Roadmap** MVP → v1 con hitos, criterios de aceptación y estimación relativa. → parar.
-- **Entregable 4 – Estructura**: árbol, `Cargo.toml` workspace, `package.json`, tsconfig, vite, `tauri.conf.json`, capabilities y stubs vacíos. Solo entonces se crearán ficheros en el repo.
+> Requirement IDs keep their original acronyms (**RF** = functional, **RNF** = non-functional): code, CI and commits refer to them.
 
-## Verificación
-Este entregable se valida por revisión: confirmar requisitos, supuestos y responder a las preguntas abiertas. Las respuestas se incorporan antes de iniciar el Entregable 2.
+## 1. Functional requirements (refined)
+
+| ID | Requirement | Detail / verifiable criterion |
+|----|-------------|-------------------------------|
+| RF-01 | Native PTY | Spawn the login shell (zsh/bash/fish) with `TERM=xterm-256color`, `COLORTERM=truecolor`; resize (SIGWINCH), signals, clean shutdown and child reaping. |
+| RF-02 | Full VT/ANSI emulation | SGR 256/truecolor, alt-screen (vim, htop; **Claude Code/Codex are TUIs**), bracketed paste, mouse reporting (SGR 1006), OSC 8 hyperlinks, OSC 52 clipboard (with permission), Unicode/emoji/wide graphemes, optional ligatures. |
+| RF-03 | Shell integration | Automatically injected scripts (zsh via `ZDOTDIR`, bash via `--rcfile`, fish via `XDG_DATA_DIRS`/`vendor_conf.d`) that emit OSC 133 A/B/C/D and OSC 7 (cwd). Must coexist with starship, powerlevel10k, oh-my-zsh. |
+| RF-04 | Command blocks | Block = prompt + command + output + metadata (exit code, start/end, duration, cwd, shell). Operations: navigate (prev/next), select, copy command / output / both, collapse/expand, re-run. Visual state (ok/error/running). |
+| RF-05 | Degrade without integration | If the shell emits no OSC 133 (remote ssh, `sudo -s`, unknown shell) → classic terminal mode without blocks, nothing breaks. |
+| RF-06 | Tabs | Create/close/reorder/rename; dynamic title (OSC 0/2 or foreground process). Internal model ready for a **pane tree** (splits) even though the MVP UI only exposes tabs. |
+| RF-07 | AI panel: metrics | Input/output/cache-write/cache-read tokens, estimated cost, active model, number of sessions/messages; aggregated by day, project, model and provider. |
+| RF-08 | AI panel: usage window | Estimated consumption within the limit window (e.g. Claude's 5-hour blocks) and the "current session". Explicitly labeled as an **estimate**. |
+| RF-09 | Pluggable providers | One Rust trait per provider (source discovery, incremental parsing, normalization to `UsageRecord`). Enabled/disabled in config. |
+| RF-10 | Tab ↔ AI session correlation | (Nice to have) detect that `claude`/`codex`/… is running in a tab (process tree + cwd) and show live metrics for that session. |
+| RF-11 | TOML configuration | `~/.config/rudex/config.toml` with validation, defaults, hot-reload, readable errors. |
+| RF-12 | Themes | Palettes (16 ANSI + fg/bg/cursor/selection) + UI tokens; themes as importable TOML files. |
+| RF-13 | Keybindings | Declarative keymap, conflict detection, per-platform defaults (⌘ on macOS, Ctrl+Shift on Linux). |
+| RF-14 | Terminal basics | Scrollback search, selection/copy, clickable URLs, font zoom, configurable scrollback. |
+
+## 2. Non-functional requirements
+
+| ID | Requirement | Target metric / how it is measured |
+|----|-------------|------------------------------------|
+| RNF-01 | Startup | Window visible with the theme background in < 250 ms; usable prompt in < 400 ms on Apple Silicon macOS (cold start). Linux: set after the F0 measurement. |
+| RNF-02 | Input latency | Key→pixel p95 < 16 ms (one frame at 60 Hz); stretch goal < 8 ms. Measured with a typometer-like harness. |
+| RNF-03 | Throughput | `cat` of 100 MB / `yes` for 10 s without freezing the UI; UI at ≥ 55 fps during a flood; memory bounded by the scrollback. |
+| RNF-04 | Scrolling | Smooth scrolling with 100k+ scrollback lines and thousands of blocks (virtualization). |
+| RNF-05 | Modularity | Cargo workspace; domain crates **without a Tauri dependency**, testable headless with `cargo test`. |
+| RNF-06 | Security | Minimal Tauri capability allowlist (no `fs`, `shell`, `http` plugins exposed to the webview); strict CSP; typed IPC; AI data read only in Rust, only locally, no telemetry. |
+| RNF-07 | Privacy | Zero outbound network traffic by default (verifiable in CI with a sandbox/`nettop`/strace test). |
+| RNF-08 | Quality | `clippy -D warnings` (selective pedantic), `rustfmt`, `eslint` + strict `tsc --noEmit`, unit + integration tests (real PTY in CI), CI matrix macOS (arm64) + Linux (x86_64). |
+| RNF-09 | Portability | macOS ≥ 13, Linux with WebKitGTK 4.1 (X11 and Wayland). |
+| RNF-10 | Internal observability | Leveled `tracing`; rotated local log; nothing remote. |
+
+## 3. Assumptions
+
+1. A single developer, side project; estimates are relative (points/T-shirt sizes).
+2. Local single-user use; no sync between machines.
+3. AI CLI log formats **are not public contracts** and will change; versioned, tolerant parsers are acceptable.
+4. Candidate AI data sources (validated in deliverable 2):
+   - **Claude Code**: `~/.claude/projects/<cwd-slug>/<session>.jsonl` → `message.usage` (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`), `message.model`, `timestamp`, `cwd`, `sessionId`. Deduplicate by `message.id`/`requestId`.
+   - **Codex CLI**: `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` → `token_count` events (cumulative; must be differenced), model in `turn_context`.
+   - **Gemini CLI**: `~/.gemini/tmp/<project-hash>/` (chats/logs) and optional local file telemetry; partial token coverage.
+   - **opencode**: `~/.local/share/opencode/storage/` (JSON per message with `tokens` and `cost`).
+   - Prices: a local versioned table (embedded TOML + user override), never downloaded automatically.
+5. The "limit window usage" is not exposed locally → it is **estimated** from the records.
+6. Initial distribution: signed macOS binaries (.dmg) and Linux (AppImage/.deb); auto-update outside the MVP.
+
+## 4. Risks
+
+| # | Risk | Prob. | Impact | Mitigation |
+|---|------|-------|--------|------------|
+| R1 | **Blocks vs. rendering**: a classic emulator is a single grid; "card" style blocks require segmenting the grid by OSC 133, and clash with alt-screen, reflow and output that rewrites earlier lines. | High | High | Central decision of the rendering ADR (xterm.js + decorations/markers vs. `alacritty_terminal` in Rust with a grid per block). Technical spike before the MVP. |
+| R2 | **Tauri IPC throughput**: JSON events saturate under floods. | High | High | `tauri::ipc::Channel` with a binary payload, per-frame coalescing (~8–16 ms), back-pressure in the PTY reader. |
+| R3 | **WebKitGTK on Linux**: slower WebGL/Canvas, compositing bugs (Wayland/NVIDIA), slower startup → RNF-01/02 at risk. | High | High | Early benchmark; Canvas/DOM renderer fallback; document `WEBKIT_DISABLE_DMABUF_RENDERER`. |
+| R4 | RNF-01 startup with a webview + React bundle. | Medium | Medium | Window pre-painted with the theme color, PTY spawned in parallel with webview load, minimal bundle with code-splitting (lazy AI panel). |
+| R5 | AI log formats change without notice. | High | Medium | Tolerant parsers (`serde` with optional fields), fixture tests per version, an "unrecognized lines" metric. |
+| R6 | Shell integration breaks user setups (p10k instant prompt, starship, plugins). | Medium | Medium | Non-invasive injection chained to the original rc; opt-out; test matrix with popular prompts. |
+| R7 | Wrong estimated cost (prices change, tiers, cache, batch). | High | Low | Label it "estimated", versioned and editable price table. |
+| R8 | Large AI files (GBs of JSONL). | Medium | Medium | Incremental ingest by offset + SQLite index; debounced watcher. |
+| R9 | macOS signing/notarization and sandbox restrict access to `~/.claude` etc. | Medium | Medium | Distribute outside the App Store (no App Sandbox), with hardened runtime. |
+| R10 | Escape sequence security (OSC 52, hyperlinks, malicious titles). | Medium | Medium | OSC 52 read disabled, write with confirmation; sanitize titles/URLs. |
+
+## 5. Decisions already made
+- **Blocks**: classic terminal + blocks as OSC 133 decorations on the scrollback (gutter, collapse, copy). Warp-style cards are out of scope → R1 drops to medium impact.
+- **Network**: local only, **absolute**. No remote provider; limit window and cost are always estimates. RNF-07 becomes a mandatory CI test.
+- **AI in the MVP**: **Claude Code** only. Codex, Gemini and opencode move to v1, but the trait is designed for them from the start.
+- **Team**: 1 developer, side project → roadmap in small, shippable milestones, with T-shirt size estimates and bounded spikes.
+
+## 6. Open questions → resolved (criterion: what is standard in current terminals)
+
+| # | Question | Decision | Why |
+|---|----------|----------|-----|
+| 1 | Reference Linux | Ubuntu 24.04 LTS and stable Fedora, **Wayland first** (GNOME/KDE), X11 supported. WebKitGTK 4.1 as the only webview. Packages: AppImage, .deb and .rpm (what the Tauri bundler produces). | It is what Tauri v2 supports out of the box and what Ghostty or WezTerm use. |
+| 2 | License | **MIT OR Apache-2.0** (dual). | The Rust ecosystem convention, compatible with xterm.js (MIT), vte and portable-pty. |
+| 3 | Restore sessions in v1 | Only the **tab layout and each tab's cwd**. Not the scrollback. | What Ghostty and WezTerm do. Restoring content would mean serializing buffers and writing possibly sensitive output to disk. |
+| 4 | ssh with blocks | **Out of scope.** Remote sessions degrade to the classic terminal (RF-05). | It requires installing the integration on the remote host. Kitty and Ghostty offer it as a later extra. |
+| 5 | Auto-update | **No in-app updater.** Distribution through GitHub Releases, a Homebrew cask and the .deb/.rpm packages; package managers handle updates. | The "nothing leaves the machine" rule is absolute, and an updater makes network requests. |
+| — | Block output in Rust | It stays in the xterm buffer. If the scrollback drops it, the block is marked "truncated". | Standard for decoration-based implementations (VS Code, iTerm2). Avoids duplicating memory. |
+| — | tauri-specta (RC) | Used. Plan B: `ts-rs` with hand-written wrappers. *(Later replaced by ts-rs, see the architecture §9.)* | The de facto bindings generator for Tauri v2. |
+| — | WebKitGTK risk | **Phase 0** of the roadmap is a short technical spike with a performance and latency benchmark. | It is the largest technical risk. |

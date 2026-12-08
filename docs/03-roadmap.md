@@ -1,134 +1,128 @@
 # Rudex — 03. Roadmap (MVP → v1)
 
-## Contexto
-Los entregables 1 (requisitos) y 2 (arquitectura + ADRs) ya están en `docs/` y en `origin/main`. El usuario ha pedido "seguir con la siguiente fase", y lo interpreto como que valida la arquitectura. Este plan es el **Entregable 3**. Siguiente: Entregable 4 (estructura y stubs, sin lógica).
+Estimation assumptions: a single developer, side project. Estimates are **relative**, in sizes: S = 1, M = 2, L = 4, XL = 8 points. No dates. Every phase ends in something usable and tagged (`v0.N`).
 
-Supuestos de estimación: un único dev, side project. Las estimaciones son **relativas** en tallas: S = 1, M = 2, L = 4, XL = 8 puntos. No hay fechas. Cada fase termina en algo usable y etiquetado (`v0.N`).
-
----
-
-## Vista general
-
-| Fase | Hito | Talla | Pts | Entregable usable | Depende de |
-|------|------|-------|-----|-------------------|------------|
-| F0 | Spike de rendimiento (go/no-go del ADR-0001) | M | 2 | Benchmark con cifras reales en macOS y en Linux | — |
-| F1 | Terminal mínimo (`v0.1`) | L | 4 | Una ventana con un shell real que se usa a diario | F0 |
-| F2 | Pestañas + config, temas y atajos (`v0.2`) | M | 2 | Multi-pestaña configurable por TOML | F1 |
-| F3 | Bloques de comandos (`v0.3`) | XL | 8 | Bloques navegables, copiables y colapsables en zsh, bash y fish | F1 |
-| F4 | Panel de IA: Claude Code (`v0.4` = **MVP**) | L | 4 | Tokens, coste, ventana de 5 h e histórico | F1 (F2 para la config) |
-| F5 | Endurecimiento y distribución (`v0.5`) | L | 4 | Binarios firmados, CI con presupuestos de rendimiento y sin red | F1–F4 |
-| F6 | v1: más proveedores y calidad de vida (`v1.0`) | XL | 8 | Codex, Gemini, opencode, correlación pestaña↔IA, splits y restauración | F5 |
-
-Total ≈ 32 pts. Hasta el MVP (F0–F4): 20 pts. Ruta crítica: F0 → F1 → F3. F2 y F4 se pueden intercalar en paralelo con F3 si F3 se atasca.
+Status: **F0–F5 done** (the MVP shipped as `v0.4.0`); F6 is next.
 
 ---
 
-## F0 — Spike de rendimiento · M
-**Objetivo:** validar xterm.js + WebGL dentro de Tauri (sobre todo con WebKitGTK) antes de construir nada encima. El código es desechable y vive en `spikes/`, fuera del workspace.
+## Overview
 
-Alcance: una ventana de Tauri, `portable-pty` con eco al canal binario y xterm.js con WebGL.
+| Phase | Milestone | Size | Pts | Usable result | Depends on |
+|-------|-----------|------|-----|---------------|------------|
+| F0 | Performance spike (go/no-go for ADR-0001) | M | 2 | Benchmark with real numbers on macOS and Linux | — |
+| F1 | Minimal terminal (`v0.1`) | L | 4 | One window with a real shell, good for daily use | F0 |
+| F2 | Tabs + config, themes and keybindings (`v0.2`) | M | 2 | Multiple tabs, configurable through TOML | F1 |
+| F3 | Command blocks (`v0.3`) | XL | 8 | Navigable, copyable, foldable blocks in zsh, bash and fish | F1 |
+| F4 | AI panel: Claude Code (`v0.4` = **MVP**) | L | 4 | Tokens, cost, 5-hour window and history | F1 (F2 for config) |
+| F5 | Hardening and distribution (`v0.5`) | L | 4 | Installers, CI with performance budgets and no network | F1–F4 |
+| F6 | v1: more providers and quality of life (`v1.0`) | XL | 8 | Codex, Gemini, opencode, tab↔AI correlation, splits and restore | F5 |
 
-Criterios de aceptación (go/no-go):
-- Arranque (RNF-01): ventana visible en < 250 ms y prompt usable en < 400 ms en macOS (Apple Silicon). En Linux (Ubuntu 24.04 en Wayland) se mide y se fija el objetivo con los datos reales.
-- Latencia tecla→píxel p95 < 16 ms en ambas plataformas.
-- `cat` de un fichero de 100 MB: la UI sigue respondiendo (se puede hacer Ctrl+C en < 200 ms) y no hay crash.
-- Si se pierde el contexto WebGL, el fallback al renderer DOM funciona.
-- **No-go** → se reabre el ADR-0001 (la alternativa es un renderer propio con `alacritty_terminal`) antes de pasar a F1.
+Total ≈ 32 points. Up to the MVP (F0–F4): 20 points. Critical path: F0 → F1 → F3. F2 and F4 can be interleaved with F3 if F3 stalls.
 
-## F1 — Terminal mínimo (`v0.1`) · L
-Crates: `rudex-pty`, `rudex-session` y `src-tauri` (`rudex-term` y tauri-specta se aplazan; ver el §9 de la arquitectura). Frontend: `TerminalRegistry` y una sola vista.
+---
 
-Criterios de aceptación:
-- Abre el shell de login del usuario (`$SHELL`) con `TERM=xterm-256color` y `COLORTERM=truecolor`.
-- `vim`, `htop`, `less` y `claude` funcionan bien: alt-screen, ratón, colores y resize.
-- Copiar y pegar (bracketed paste), URLs clicables y zoom de fuente.
-- Al cerrar la ventana el hijo recibe SIGHUP y no quedan procesos zombi (test de integración).
-- Sesión pre-lanzada (*prespawn*): se mantienen las cifras de arranque de F0.
-- CI en macOS y Linux en verde: `fmt`, `clippy -D warnings`, `cargo test`, `tsc --noEmit`, `eslint`, `vitest` (la comprobación de bindings llega con tauri-specta en F2).
+## F0 — Performance spike · M
+**Goal:** validate xterm.js + WebGL inside Tauri (WebKitGTK above all) before building anything on top. Throwaway code.
 
-## F2 — Pestañas + configuración (`v0.2`) · M
-Crate: `rudex-config`. Frontend: `tabsStore` con el modelo `PaneNode`, aunque la UI solo muestre leaves.
+Scope: one Tauri window, `portable-pty` echoing to the binary channel, and xterm.js with WebGL.
 
-Criterios de aceptación:
-- Crear, cerrar, reordenar y renombrar pestañas. El título se toma de OSC 0/2 o, si no llega, del nombre del shell (el proceso en primer plano se aplaza: requiere `libproc` en macOS).
-- `~/.config/rudex/config.toml` se crea con la plantilla comentada si no existe. Un error de validación muestra fichero:línea:mensaje y la app no cae.
-- Hot-reload de tema, fuente y keymap sin reiniciar.
-- Los atajos por defecto usan ⌘ en macOS y Ctrl+Shift en Linux, y los conflictos se detectan y se avisan.
-- Dos temas incluidos (claro y oscuro).
+Acceptance criteria (go/no-go):
+- Startup (RNF-01): window visible in < 250 ms and usable prompt in < 400 ms on Apple Silicon macOS. On Linux (Ubuntu 24.04, Wayland) it is measured and the target is set from real data.
+- Key→pixel latency p95 < 16 ms on both platforms.
+- `cat` of a 100 MB file: the UI stays responsive (Ctrl+C in < 200 ms) and nothing crashes.
+- If the WebGL context is lost, the fallback to the DOM renderer works.
+- **No-go** → reopen ADR-0001 (the alternative is our own renderer on `alacritty_terminal`) before F1.
 
-## F3 — Bloques de comandos (`v0.3`) · XL
-Shell integration en `rudex-pty`; bloques en el frontend (`src/terminal/blocks.ts` + decoraciones), tras la revisión del ADR-0002.
+Result: GO on macOS (see [bench/f0.md](bench/f0.md)). Linux still has to be measured on real hardware.
 
-Criterios de aceptación:
-- La integración se inyecta sola en zsh, bash y fish y no modifica los dotfiles. Hay opt-out con `shell.integration = false`.
-- Cada comando genera un bloque con comando, cwd, exit code y duración. El estado se ve en el gutter (ok, error o en curso).
-- Navegar entre bloques (anterior/siguiente), copiar el comando, la salida o ambos, colapsar y expandir, y re-ejecutar.
-- Los bloques con alt-screen (vim, claude) se marcan y no se colapsan a texto.
-- Un shell sin integración (`ssh`, `sh`) funciona como terminal clásico sin errores (RF-05).
-- Matriz de integración en CI: zsh pelado, oh-my-zsh + p10k, starship, bash y fish.
-- Tests de la FSM con `@xterm/headless` (el parser real de xterm, que ya resuelve la fragmentación; la proptest del escáner deja de aplicar).
-- Límites conocidos: plegar tapa la salida pero mantiene su espacio; bash < 4.4 (el de macOS) queda en modo clásico.
-- **Riesgo:** es la fase más incierta (R6). Se trocea en F3a (zsh + FSM + gutter) y F3b (bash, fish, copiar, colapsar y re-ejecutar).
+## F1 — Minimal terminal (`v0.1`) · L
+Crates: `rudex-pty`, `rudex-session` and `src-tauri` (`rudex-term` and tauri-specta were postponed; see the architecture §9). Frontend: `TerminalRegistry` and a single view.
 
-## F4 — Panel de IA: Claude Code (`v0.4`, MVP) · L
-Crate: `rudex-ai-stats` (trait, `ClaudeCodeProvider`, SQLite, pricing y ventanas). Frontend: panel lazy y `aiStore`.
+Acceptance criteria:
+- Opens the user's login shell (`$SHELL`) with `TERM=xterm-256color` and `COLORTERM=truecolor`.
+- `vim`, `htop`, `less` and `claude` work: alt-screen, mouse, colors and resize.
+- Copy and paste (bracketed paste), clickable URLs and font zoom.
+- Closing the window sends SIGHUP to the child and leaves no zombie processes (integration test).
+- Prespawned session: the F0 startup numbers hold.
+- CI green on macOS and Linux: `fmt`, `clippy -D warnings`, `cargo test`, `tsc --noEmit`, `eslint`, `vitest`.
 
-Criterios de aceptación:
-- La ingesta inicial de 1 GB de JSONL tarda < 30 s en segundo plano y no bloquea la UI. Las siguientes son incrementales y tardan < 1 s tras cada append.
-- No hay duplicados aunque se re-ingiera (`UNIQUE(provider, dedup_key)`). El truncado y la rotación del fichero se detectan.
-- El panel muestra:
-  - tokens de entrada, salida, escritura en caché y lectura en caché;
-  - el coste **estimado**;
-  - el modelo activo;
-  - la ventana de 5 h actual (estimada);
-  - el histórico por día y el desglose por proyecto y por modelo.
-- Las líneas que no se reconocen se cuentan y se muestran en `ai_providers`, pero no hacen fallar la ingesta.
-- Golden tests con fixtures anonimizados de al menos dos versiones de Claude Code.
-- `ai_reindex` reconstruye la BD desde cero y da los mismos totales.
+## F2 — Tabs + configuration (`v0.2`) · M
+Crate: `rudex-config`. Frontend: `tabsStore` with the `PaneNode` model, although the UI only shows leaves.
 
-Medido en F4: 1 GB sintético en 1,1 s (ingesta inicial), 0,2 ms sin cambios; con los logs reales, el recuento coincide con una referencia independiente (0 líneas no reconocidas). Precios: tabla local versionada (`crates/rudex-ai-stats/pricing.toml`, fuente: precios de la API a 2026-11-03) con override en `~/.config/rudex/pricing.toml`; las escrituras en caché usan los multiplicadores estándar (×1,25 a 5 min, ×2 a 1 h). La ventana de 5 h es una estimación (empieza en la hora redonda del primer mensaje tras cerrarse la anterior).
+Acceptance criteria:
+- Create, close, reorder and rename tabs. The title comes from OSC 0/2 or, failing that, the shell name (the foreground process is postponed: it needs `libproc` on macOS).
+- `~/.config/rudex/config.toml` is created from the commented template if missing. A validation error shows file:line:message and the app keeps running.
+- Hot-reload of theme, font and keymap without restarting.
+- Default keybindings use ⌘ on macOS and Ctrl+Shift on Linux; conflicts are detected and reported.
+- Two built-in themes (light and dark).
+
+## F3 — Command blocks (`v0.3`) · XL
+Shell integration in `rudex-pty`; blocks in the frontend (`src/terminal/blocks.ts` + decorations), after ADR-0002 was revised.
+
+Acceptance criteria:
+- The integration is injected automatically into zsh, bash and fish and never modifies dotfiles. Opt-out with `shell.integration = false`.
+- Every command produces a block with command, cwd, exit code and duration. Its state shows in the gutter (ok, error or running).
+- Navigate between blocks (previous/next), copy the command, the output or both, fold and unfold, and re-run.
+- Blocks that used the alt-screen (vim, claude) are flagged and cannot be folded to text.
+- A shell without integration (`ssh`, `sh`) works as a classic terminal without errors (RF-05).
+- CI integration matrix: plain zsh, oh-my-zsh + p10k, starship, bash and fish.
+- State machine tests on `@xterm/headless` (xterm's real parser, which already handles fragmentation; the planned scanner proptest no longer applies).
+- Known limits: folding covers the output but keeps its space; bash < 4.4 (the macOS one) stays in classic mode.
+
+## F4 — AI panel: Claude Code (`v0.4`, MVP) · L
+Crate: `rudex-ai-stats` (trait, Claude Code provider, SQLite, pricing and windows). Frontend: bottom usage bar and a lazy details overlay.
+
+Acceptance criteria:
+- The initial ingest of 1 GB of JSONL takes < 30 s in the background and does not block the UI. Later ones are incremental and take < 1 s after each append.
+- No duplicates on re-ingest (`PRIMARY KEY (provider, dedup_key)`). Truncation and file rotation are detected.
+- The panel shows:
+  - input, output, cache-write and cache-read tokens;
+  - the **estimated** cost;
+  - the active model;
+  - the current 5-hour window (estimated);
+  - the daily history and the breakdown by project and by model.
+- Unrecognized lines are counted and shown, but never make the ingest fail.
+- Golden tests with anonymized fixtures from at least two Claude Code log versions.
+- `ai_reindex` rebuilds the database from scratch with the same totals.
+
+Measured in F4: 1 GB of synthetic logs in 1.1 s (initial ingest), 0.2 ms when nothing changed; on real logs the count matches an independent reference (0 unrecognized lines). Prices: a local versioned table (`crates/rudex-ai-stats/pricing.toml`, source: API prices as of 2026-11-03) with an override in `~/.config/rudex/pricing.toml`; cache writes use the standard multipliers (×1.25 for 5 min, ×2 for 1 h). The 5-hour window is an estimate (it starts at the whole hour of the first message after the previous window closed).
 
 **MVP = F0–F4.**
 
-## F5 — Endurecimiento y distribución (`v0.5`) · L
-Criterios de aceptación:
-- Búsqueda en el scrollback.
-- OSC 52 solo de escritura y con confirmación. OSC 8 solo con esquemas permitidos. Los títulos se sanean.
-- `cargo deny` prohíbe los clientes HTTP. El paso de CI en Linux con `strace -e connect` no registra ninguna conexión que no sea AF_UNIX.
-- Presupuestos de rendimiento en CI con `criterion` (scanner y coalescer): una regresión de más del 10 % falla el job.
-- Release en GitHub Actions:
-  - macOS: `.dmg` firmado y notarizado (hardened runtime, sin App Sandbox).
-  - Linux: AppImage, .deb y .rpm.
-  - Homebrew cask.
-- README con instalación, configuración y la sección de privacidad ("nada sale del equipo").
+## F5 — Hardening and distribution (`v0.5`) · L
+Acceptance criteria (as planned):
+- Scrollback search.
+- OSC 52 write-only with confirmation. OSC 8 only with allowed schemes. Titles sanitized.
+- `cargo deny` bans HTTP clients. The Linux CI step with `strace -e connect` records no connection other than AF_UNIX.
+- Performance budgets in CI: a regression above 10 % fails the job.
+- Release in GitHub Actions: macOS `.dmg` signed and notarized; Linux AppImage, .deb and .rpm; Homebrew cask.
+- README with installation, configuration and the privacy section ("nothing leaves the machine").
 
-Implementado en F5:
-- **Seguridad:** los enlaces OSC 8 pasan por la validación `http(s)` de Rust; los títulos se sanean (caracteres de control y bidi, máx. 80); OSC 52 no se soporta.
-- **Búsqueda** en el scrollback (⌘F / Ctrl+Shift+F).
+Implemented in F5:
+- **Security:** OSC 8 links go through Rust's `http(s)` validation; titles are sanitized (control and bidi characters, max 80); OSC 52 is not supported.
+- **Search** in the scrollback (⌘F / Ctrl+Shift+F).
 - **CI:**
-  - límite de tamaño del bundle;
-  - suelos de rendimiento en Rust;
-  - smoke de la app real en macOS y Linux;
-  - `strace` sin conexiones de red.
-- **Release:** workflow con tag `v*` que deja un borrador de release.
-- **Documentación:** README y licencias.
+  - bundle size budget;
+  - performance floors in Rust;
+  - smoke runs of the real app on macOS and Linux;
+  - `strace` with no network connections.
+- **Release:** a `v*` tag builds a draft release.
+- **Documentation:** README and license files.
 
-Quedan fuera la notarización y Homebrew, por falta de cuenta de Apple (ver el §9 de la arquitectura).
+Notarization and Homebrew stay out (no Apple Developer account), and the budgets are absolute floors rather than "10 %" (noisy runners); see the architecture §9.
 
 ## F6 — v1 (`v1.0`) · XL
-Cada punto es independiente y se puede publicar como `v0.6`, `v0.7`… según se vaya terminando:
-- Proveedores **Codex CLI**, **Gemini CLI** y **opencode** (S–M cada uno): implementar el trait, sus fixtures y activarlos o desactivarlos por config.
-- **Correlación pestaña↔sesión IA** (RF-10): el proceso en primer plano y el cwd se asocian a la sesión, y el panel muestra métricas en vivo de esa pestaña.
-- **Splits**: UI sobre el `PaneNode` que ya existe, con atajos y resize.
-- **Restauración** del layout de pestañas y del cwd de cada una (sin scrollback).
-- Accesibilidad: soporte del screen reader de xterm.js y navegación de bloques por teclado auditada.
+Every item is independent and can ship as `v0.6`, `v0.7`… as it is finished:
+- **Codex CLI**, **Gemini CLI** and **opencode** providers (S–M each): implement the trait, add fixtures, enable/disable in config.
+- **Tab↔AI session correlation** (RF-10): the foreground process and cwd are linked to the session, and the panel shows live metrics for that tab.
+- **Splits**: UI on top of the existing `PaneNode`, with keybindings and resize.
+- **Restore** the tab layout and each tab's cwd (no scrollback).
+- Accessibility: xterm.js screen reader support and an audited keyboard path for blocks.
 
-Criterio de v1: todos los RF del documento 01 se cumplen (salvo los marcados como fuera de alcance) y todos los RNF se miden en CI o en el benchmark de release.
+v1 criterion: every RF in document 01 is met (except those marked out of scope) and every RNF is measured in CI or in the release benchmark.
 
 ---
 
-## Fuera del roadmap
-Bloques tipo tarjeta, Windows, proveedores remotos, updater dentro de la app, ssh con bloques y restaurar el scrollback (todo ello ya decidido en los docs 01 y 02).
-
-## Verificación
-Revisión del documento: comprobar que las fases cubren todos los RF y RNF de `docs/01-requirements.md` y que las dependencias encajan con el workspace de `docs/02-architecture.md`.
+## Out of the roadmap
+Card-style blocks, Windows, remote providers, an in-app updater, ssh with blocks and restoring the scrollback (all decided in documents 01 and 02).
