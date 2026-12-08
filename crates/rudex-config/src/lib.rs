@@ -26,6 +26,7 @@ pub struct Config {
     pub theme: String,
     pub font: Font,
     pub terminal: Terminal,
+    pub shell: Shell,
     /// User bindings, `"chord" = "action"`; they override the platform defaults.
     pub keybindings: BTreeMap<String, Action>,
 }
@@ -45,12 +46,27 @@ pub struct Terminal {
     pub scrollback: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct Shell {
+    /// Load the Rudex hooks (command blocks, cwd) into zsh, bash and fish. Applies to new tabs.
+    pub integration: bool,
+}
+
+impl Default for Shell {
+    fn default() -> Self {
+        Self { integration: true }
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
             theme: theme::DEFAULT.into(),
             font: Font::default(),
             terminal: Terminal::default(),
+            shell: Shell::default(),
             keybindings: BTreeMap::new(),
         }
     }

@@ -22,6 +22,12 @@ pub enum Action {
     ZoomReset,
     Copy,
     Paste,
+    PrevBlock,
+    NextBlock,
+    CopyBlockCommand,
+    CopyBlockOutput,
+    RerunBlock,
+    ToggleBlockFold,
 }
 
 /// Normalized chord → action.
@@ -108,6 +114,12 @@ fn defaults(mac: bool) -> Vec<(&'static str, Action)> {
             ("shift+cmd+plus", ZoomIn),
             ("cmd+-", ZoomOut),
             ("cmd+0", ZoomReset),
+            ("cmd+up", PrevBlock),
+            ("cmd+down", NextBlock),
+            ("shift+cmd+x", CopyBlockCommand),
+            ("shift+cmd+o", CopyBlockOutput),
+            ("shift+cmd+enter", RerunBlock),
+            ("shift+cmd+f", ToggleBlockFold),
         ]
     } else {
         vec![
@@ -124,6 +136,12 @@ fn defaults(mac: bool) -> Vec<(&'static str, Action)> {
             ("ctrl+0", ZoomReset),
             ("ctrl+shift+c", Copy),
             ("ctrl+shift+v", Paste),
+            ("ctrl+shift+up", PrevBlock),
+            ("ctrl+shift+down", NextBlock),
+            ("ctrl+shift+x", CopyBlockCommand),
+            ("ctrl+shift+o", CopyBlockOutput),
+            ("ctrl+shift+enter", RerunBlock),
+            ("ctrl+shift+f", ToggleBlockFold),
         ]
     }
 }

@@ -2659,10 +2659,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rudex-blocks"
-version = "0.0.0"
-
-[[package]]
 name = "rudex-config"
 version = "0.0.0"
 dependencies = [
@@ -2687,10 +2683,6 @@ dependencies = [
  "rudex-pty",
  "rustix",
 ]
-
-[[package]]
-name = "rudex-term"
-version = "0.0.0"
 
 [[package]]
 name = "rustc-hash"
