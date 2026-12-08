@@ -14,7 +14,9 @@ use serde::Serialize;
 use ts_rs::TS;
 
 pub use claude::ClaudeCode;
-pub use dashboard::{Dashboard, Day, Group, Status, Summary, UsageWindow, dashboard};
+pub use dashboard::{
+    Dashboard, Day, Group, SessionSummary, Status, Summary, UsageWindow, dashboard, session_summary,
+};
 pub use ingest::{IngestStats, ingest};
 pub use pricing::Pricing;
 pub use store::Store;

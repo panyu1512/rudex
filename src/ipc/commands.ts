@@ -3,6 +3,7 @@
 // output channel cannot be described by the generators (ADR-0004).
 import { type Channel, invoke } from "@tauri-apps/api/core";
 import type { Dashboard } from "./bindings/Dashboard";
+import type { SessionSummary } from "./bindings/SessionSummary";
 import type { Loaded } from "./bindings/Loaded";
 
 export type SessionId = number;
@@ -24,5 +25,6 @@ export const openUrl = (url: string) => invoke<null>("open_url", { url });
 export const configGet = () => invoke<Loaded>("config_get");
 export const aiDashboard = () => invoke<Dashboard>("ai_dashboard");
 export const aiReindex = () => invoke<null>("ai_reindex");
+export const aiSession = (cwd: string, sinceMs: number) => invoke<SessionSummary | null>("ai_session", { cwd, sinceMs });
 export const stateLoad = () => invoke<string | null>("state_load");
 export const stateSave = (json: string) => invoke<null>("state_save", { json });

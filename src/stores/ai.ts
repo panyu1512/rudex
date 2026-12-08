@@ -1,19 +1,38 @@
-// AI usage panel: open/closed and the latest dashboard from Rust (refreshed on `ai-updated`).
+// AI usage: the latest dashboard from Rust, the details overlay, and the session of the `claude` running in the
+// focused pane (RF-10). Refreshed on `ai-updated`, on focus changes and when a block starts or ends.
 import { create } from "zustand";
 import type { Dashboard } from "../ipc/bindings/Dashboard";
+import type { SessionSummary } from "../ipc/bindings/SessionSummary";
 import * as ipc from "../ipc/commands";
+import * as registry from "../terminal/registry";
+import { isClaudeCommand } from "../terminal/blocks";
+import { sessionOf, useTabs } from "./tabs";
 
 interface AiState {
   open: boolean;
   data: Dashboard | null;
+  /** Usage of the Claude Code session running in the focused pane, if any. */
+  session: SessionSummary | null;
   error: string | null;
   toggle: () => void;
   refresh: () => Promise<void>;
 }
 
+/** The focused pane's running `claude`: where and when it started. */
+function focusedClaude(): { cwd: string; since: number } | null {
+  const { tabs, active } = useTabs.getState();
+  const tab = tabs.find((t) => t.id === active);
+  const entry = tab && registry.get(sessionOf(tab));
+  const block = entry?.blocks.blocks.at(-1);
+  if (!entry || block?.state !== "running" || !block.command || !isClaudeCommand(block.command)) return null;
+  const cwd = block.cwd ?? entry.blocks.cwd;
+  return cwd && block.startedAt !== undefined ? { cwd, since: block.startedAt } : null;
+}
+
 export const useAi = create<AiState>()((set, get) => ({
   open: false,
   data: null,
+  session: null,
   error: null,
   toggle: () => {
     const open = !get().open;
@@ -22,9 +41,18 @@ export const useAi = create<AiState>()((set, get) => ({
   },
   refresh: async () => {
     try {
-      set({ data: await ipc.aiDashboard(), error: null });
+      const claude = focusedClaude();
+      const [data, session] = await Promise.all([ipc.aiDashboard(), claude ? ipc.aiSession(claude.cwd, claude.since) : null]);
+      set({ data, session, error: null });
     } catch (e) {
       set({ error: String(e) });
     }
   },
 }));
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+/** Debounced refresh, for bursts of block events. */
+export function refreshSoon(): void {
+  clearTimeout(timer);
+  timer = setTimeout(() => void useAi.getState().refresh(), 300);
+}

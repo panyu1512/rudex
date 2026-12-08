@@ -183,3 +183,12 @@ export function describe(b: Block, home?: string): string {
   if (b.truncated) parts.push("truncated");
   return parts.join(" · ");
 }
+
+/** Whether a command line starts Claude Code (`claude …`, `npx @anthropic-ai/claude-code`, after `VAR=value`s). */
+export function isClaudeCommand(command: string): boolean {
+  const words = command.trim().split(/\s+/).filter((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w));
+  const [first, second] = words;
+  const base = (w: string | undefined) => w?.split("/").at(-1);
+  if (base(first) === "claude") return true;
+  return ["npx", "bunx", "pnpx"].includes(base(first) ?? "") && /^@anthropic-ai\/claude-code(@|$)/.test(second ?? "");
+}

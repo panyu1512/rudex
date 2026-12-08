@@ -44,6 +44,8 @@ interface Hooks {
   onFocus: (id: ipc.SessionId) => void;
   /** The shell reported a new working directory (OSC 7). */
   onCwd: (id: ipc.SessionId) => void;
+  /** A command block started, finished or changed. */
+  onBlocks: (id: ipc.SessionId) => void;
 }
 
 const entries = new Map<ipc.SessionId, Entry>();
@@ -74,7 +76,7 @@ interface OpenOptions {
 /** Creates a terminal (parked until a pane attaches it) for a new shell or a running session. */
 export async function open(loaded: Loaded, { sessionId, cwd, onParsed }: OpenOptions = {}): Promise<Entry> {
   if (!hooks) throw new Error("registry.init() first");
-  const { onKey, onTitle, onFocus, onCwd } = hooks;
+  const { onKey, onTitle, onFocus, onCwd, onBlocks } = hooks;
   const el = document.createElement("div");
   el.className = "terminal";
   parking.appendChild(el);
@@ -135,6 +137,7 @@ export async function open(loaded: Loaded, { sessionId, cwd, onParsed }: OpenOpt
   term.textarea?.addEventListener("focus", () => onFocus(id));
 
   const blocks = new BlockTracker(term);
+  blocks.onChange(() => onBlocks(id));
   term.parser.registerOscHandler(7, () => {
     queueMicrotask(() => onCwd(id)); // after the tracker has stored it
     return false; // let the tracker's own handler run too

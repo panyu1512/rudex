@@ -78,3 +78,13 @@ test("escaping and cwd parsing", () => {
   expect(parseCwd("file://my-host/Users/me/my dir")).toBe("/Users/me/my dir");
   expect(parseCwd("garbage")).toBeUndefined();
 });
+
+test("Claude Code commands are recognized", async () => {
+  const { isClaudeCommand } = await import("./blocks");
+  for (const yes of ["claude", "claude --resume", "/opt/homebrew/bin/claude -p hi", "ANTHROPIC_MODEL=x claude", "npx @anthropic-ai/claude-code", "bunx @anthropic-ai/claude-code@latest"]) {
+    expect(isClaudeCommand(yes), yes).toBe(true);
+  }
+  for (const no of ["claudette", "echo claude", "vim claude.md", "npx cowsay", ""]) {
+    expect(isClaudeCommand(no), no).toBe(false);
+  }
+});

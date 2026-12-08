@@ -10,7 +10,7 @@ import { leaves, sessionOf, tabOf, useTabs, type SplitDir } from "./stores/tabs"
 import { buildTree, parseLayout, snapshot } from "./layout";
 import { PaneView } from "./components/PaneView";
 import { useConfig } from "./stores/config";
-import { useAi } from "./stores/ai";
+import { refreshSoon, useAi } from "./stores/ai";
 import { isDark } from "./aiFormat";
 import { TabBar } from "./components/TabBar";
 import { AiStatusBar } from "./components/AiStatusBar";
@@ -204,6 +204,10 @@ export function App() {
           if (tabOf(useTabs.getState().tabs, id)) useTabs.getState().focusPane(id);
         },
         onCwd: scheduleSave,
+        // A `claude` starting or ending in the focused pane changes what the usage bar shows.
+        onBlocks: (id) => {
+          if (id === activeSession()) refreshSoon();
+        },
       });
       await listen<Loaded>("config-changed", ({ payload }) => {
         useConfig.setState({ loaded: payload });
@@ -233,6 +237,9 @@ export function App() {
         useTabs.getState().add(entry.id, entry.shell);
       }
       if (!benchMode) useTabs.subscribe(scheduleSave);
+      useTabs.subscribe((s, prev) => {
+        if (s.active !== prev.active || s.tabs.find((t) => t.id === s.active)?.focus !== prev.tabs.find((t) => t.id === prev.active)?.focus) refreshSoon();
+      });
       // The bar fills in once the terminal is up (ingest also starts after the first frame).
       setTimeout(() => void useAi.getState().refresh(), 1000);
       const entry = registry.get(ipc.PRESPAWNED);

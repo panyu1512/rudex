@@ -43,6 +43,7 @@ export default function AiPanel() {
         <p className="ai-muted">No Claude Code usage found in ~/.claude/projects.</p>
       ) : (
         <>
+          <SessionCard />
           <WindowCard data={data} />
           <section className="ai-tiles" aria-label="Totals">
             <Tile label="Today" s={data.today} />
@@ -61,6 +62,21 @@ export default function AiPanel() {
 }
 
 type Dashboard = NonNullable<ReturnType<typeof useAi.getState>["data"]>;
+
+function SessionCard() {
+  const session = useAi((s) => s.session);
+  if (!session) return null;
+  const s = session.summary;
+  return (
+    <section className="ai-card" aria-label="This pane's Claude Code session">
+      <h3>This session</h3>
+      <p className="ai-hero">{money(s.cost, s.partialCost)}</p>
+      <p className="ai-muted">
+        {compact(totalTokens(s.tokens))} tokens · {s.messages} responses{session.model ? ` · ${session.model}` : ""}
+      </p>
+    </section>
+  );
+}
 
 function WindowCard({ data }: { data: Dashboard }) {
   const now = useNow();

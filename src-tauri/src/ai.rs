@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rudex_ai_stats::{ClaudeCode, Dashboard, Pricing, Store, UsageProvider};
+use rudex_ai_stats::{ClaudeCode, Dashboard, Pricing, SessionSummary, Store, UsageProvider};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct AiState {
@@ -95,13 +95,17 @@ fn run_ingest(app: &AppHandle, writer: &Mutex<Option<Store>>, provider: &dyn Usa
     }
 }
 
+fn pricing() -> (Pricing, Vec<String>) {
+    match rudex_config::config_dir() {
+        Some(dir) => Pricing::with_overrides(&dir.join("pricing.toml")),
+        None => (Pricing::builtin(), Vec::new()),
+    }
+}
+
 #[tauri::command]
 pub fn ai_dashboard(state: State<'_, AiState>) -> Result<Dashboard, String> {
     let store = Store::open(&state.db).map_err(|e| e.to_string())?;
-    let (pricing, errors) = match rudex_config::config_dir() {
-        Some(dir) => Pricing::with_overrides(&dir.join("pricing.toml")),
-        None => (Pricing::builtin(), Vec::new()),
-    };
+    let (pricing, errors) = pricing();
     #[allow(clippy::cast_possible_truncation)] // ms since 1970 fit an i64
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -110,6 +114,18 @@ pub fn ai_dashboard(state: State<'_, AiState>) -> Result<Dashboard, String> {
         .map_err(|e| e.to_string())?;
     dashboard.status.pricing_errors = errors;
     Ok(dashboard)
+}
+
+/// The assistant session a pane is running: started in `cwd` at or after `since_ms` (RF-10).
+#[tauri::command]
+pub fn ai_session(
+    state: State<'_, AiState>,
+    cwd: &str,
+    since_ms: i64,
+) -> Result<Option<SessionSummary>, String> {
+    let store = Store::open(&state.db).map_err(|e| e.to_string())?;
+    rudex_ai_stats::session_summary(&store, state.provider.id(), cwd, since_ms, &pricing().0)
+        .map_err(|e| e.to_string())
 }
 
 /// Rebuilds the cache from the logs (e.g. after a format change).

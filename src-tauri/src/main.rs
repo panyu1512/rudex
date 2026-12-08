@@ -43,6 +43,7 @@ fn main() {
             state::state_load,
             state::state_save,
             ai::ai_dashboard,
+            ai::ai_session,
             ai::ai_reindex,
             session::session_write,
             session::session_resize,

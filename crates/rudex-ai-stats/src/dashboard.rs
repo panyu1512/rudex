@@ -349,6 +349,74 @@ fn current_window(
         }))
 }
 
+/// Usage of one assistant session (e.g. the `claude` running in a pane).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SessionSummary {
+    pub session_id: String,
+    #[ts(type = "number")]
+    pub started_ms: i64,
+    pub summary: Summary,
+    /// Model of the latest response.
+    pub model: Option<String>,
+}
+
+/// The session started in `project` at or after `since_ms` (the earliest such one), with all its usage.
+/// shortcut: two sessions started in the same directory at nearly the same time can be confused; telling them
+/// apart needs the assistant's pid, which its logs do not record.
+///
+/// # Errors
+/// On a database error.
+pub fn session_summary(
+    store: &Store,
+    provider: &str,
+    project: &str,
+    since_ms: i64,
+    pricing: &Pricing,
+) -> Result<Option<SessionSummary>> {
+    let conn = &store.conn;
+    let found: Option<(String, i64)> = conn
+        .query_row(
+            "SELECT session, min(ts) AS first FROM usage
+             WHERE provider = ?1 AND project = ?2 AND session IS NOT NULL
+             GROUP BY session HAVING first >= ?3 ORDER BY first LIMIT 1",
+            params![provider, project, since_ms],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((session_id, started_ms)) = found else {
+        return Ok(None);
+    };
+
+    let mut acc = Acc::default();
+    let mut unpriced = Vec::new();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT model, (input + cw5 + cw1h + cr) > {LONG_CONTEXT}, input, output, cw5, cw1h, cr
+         FROM usage WHERE provider = ?1 AND session = ?2"
+    ))?;
+    let rows = stmt.query_map(params![provider, session_id], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?, tokens(r, 2)?))
+    })?;
+    for row in rows {
+        let (model, is_long, t) = row?;
+        acc.add(pricing, &mut unpriced, &model, is_long, &t, 1);
+    }
+    let model = conn
+        .query_row(
+            "SELECT model FROM usage WHERE provider = ?1 AND session = ?2 ORDER BY ts DESC LIMIT 1",
+            params![provider, session_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(Some(SessionSummary {
+        session_id,
+        started_ms,
+        summary: acc.summary,
+        model,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,6 +444,66 @@ mod tests {
     }
 
     const NOW: i64 = 1_796_486_400_000; // 2026-12-05T16:00:00Z
+
+    /// A response in assistant session `session`.
+    fn in_session(id: &str, ts_ms: i64, cwd: &str, session: &str, model: &str) -> String {
+        line(id, ts_ms, model, cwd, 1_000_000, 0)
+            .replace(r#""cwd":"#, &format!(r#""sessionId":"{session}","cwd":"#))
+    }
+
+    #[test]
+    fn session_summary_picks_the_session_started_after_the_command() {
+        let (_d, store, provider) = store_with(&[
+            in_session("old", NOW - 3 * HOUR_MS, "/w", "s-old", "claude-opus-5-5"), // before the pane's command
+            in_session(
+                "a1",
+                NOW - HOUR_MS + 1_000,
+                "/w",
+                "s-mine",
+                "claude-opus-5-5",
+            ),
+            in_session("a2", NOW - 30 * 60_000, "/w", "s-mine", "claude-sonnet-5-5"), // $4 + $2
+            in_session("b1", NOW - 20 * 60_000, "/w", "s-later", "claude-opus-5-5"), // started later: another pane
+            in_session(
+                "x1",
+                NOW - HOUR_MS + 2_000,
+                "/elsewhere",
+                "s-other",
+                "claude-opus-5-5",
+            ),
+        ]);
+        let pricing = Pricing::builtin();
+        let s = session_summary(&store, provider.id(), "/w", NOW - HOUR_MS, &pricing)
+            .unwrap()
+            .unwrap();
+        assert_eq!(s.session_id, "s-mine");
+        assert_eq!(s.summary.messages, 2);
+        assert!((s.summary.cost - 6.0).abs() < 1e-9);
+        assert_eq!(s.model.as_deref(), Some("claude-sonnet-5-5"));
+        assert_eq!(s.started_ms, NOW - HOUR_MS + 1_000);
+    }
+
+    #[test]
+    fn session_summary_none_without_a_later_session_or_in_another_dir() {
+        let (_d, store, provider) = store_with(&[in_session(
+            "o",
+            NOW - 3 * HOUR_MS,
+            "/w",
+            "s-old",
+            "claude-opus-5-5",
+        )]);
+        let pricing = Pricing::builtin();
+        assert!(
+            session_summary(&store, provider.id(), "/w", NOW - HOUR_MS, &pricing)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            session_summary(&store, provider.id(), "/nope", 0, &pricing)
+                .unwrap()
+                .is_none()
+        );
+    }
 
     #[test]
     fn ranges_series_groups_and_costs() {
