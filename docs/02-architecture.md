@@ -21,9 +21,7 @@ flowchart LR
   end
 
   subgraph CORE["Rust core (crates de dominio)"]
-    PTY["rudex-pty<br/>PtyBackend · spawn · resize<br/>shell integration env"]
-    TERM["rudex-term<br/>OscScanner (vte)<br/>framing de salida"]
-    BLK["rudex-blocks<br/>BlockTracker (FSM OSC 133)"]
+    PTY["rudex-pty<br/>spawn · resize<br/>scripts de shell integration"]
     SES["rudex-session<br/>SessionManager · Coalescer"]
     AI["rudex-ai-stats<br/>UsageProvider trait<br/>Ingestor · SQLite · Pricing"]
     CONF["rudex-config<br/>schema · themes · keymap<br/>hot-reload"]
@@ -31,7 +29,7 @@ flowchart LR
 
   subgraph APP["src-tauri (rudex-app)"]
     CMD["#[tauri::command] handlers"]
-    CH["ipc::Channel por sesión<br/>(frames binarios)"]
+    CH["ipc::Channel por sesión<br/>(bytes crudos)"]
     EVT["Eventos globales"]
     CAP["capabilities/ (allowlist)"]
   end
@@ -39,15 +37,12 @@ flowchart LR
   subgraph FE["React 19 + TS (webview)"]
     BR["ipc/ bridge tipado<br/>(bindings generados)"]
     XR["TerminalRegistry<br/>xterm.js + WebGL addon"]
-    BD["BlockDecorations<br/>markers · gutter · fold"]
+    BD["BlockTracker (OSC 133/7)<br/>+ decoraciones: gutter · fold"]
     ST["Zustand stores<br/>tabs · paneTree · ui · ai"]
     AIP["AI Stats Panel (lazy)"]
   end
 
   SH <-->|bytes| PTY
-  PTY --> TERM --> BLK
-  TERM --> SES
-  BLK --> SES
   PTY --- SES
   AIF -->|notify + offset| AI
   CFG -->|notify| CONF
@@ -58,12 +53,12 @@ flowchart LR
   CMD --> CONF
   AI --> EVT
   CONF --> EVT
-  CMD -.bindings TS (specta).-> BR
+  CMD -.tipos TS (ts-rs).-> BR
 
   CH -->|ArrayBuffer| BR
   EVT --> BR
   BR --> XR
-  BR --> BD
+  XR --> BD
   BR --> ST
   ST --> AIP
   XR -->|onData / onResize| BR
@@ -74,14 +69,12 @@ flowchart LR
 
 ```
 Hilo lector PTY (std::thread, read bloqueante, buffer 64 KiB)
-  └─ OscScanner::feed(&bytes) ──► [Output(bytes) | Mark(TermEvent) …]  (orden preservado)
-        └─ BlockTracker::on_event ──► BlockEvent (id, estado, metadatos)
   └─ Coalescer (bounded mpsc): ocioso → envía en el acto; salida continua → agrupa 4 ms (≤ 256 KiB)
-        └─ Channel<Response(raw)>.send(frame_batch)  ──►  webview
-              └─ decodeFrames(ArrayBuffer) ─► term.write(bytes) | term.write('', () => addMarker(evt))
+        └─ Channel<InvokeResponseBody::Raw>.send(bytes)  ──►  webview
+              └─ term.write(bytes) ─► parser de xterm ─► registerOscHandler(133 | 7) ─► BlockTracker (marker en la línea exacta)
 ```
 
-- `term.write('', cb)` asegura que el marcador se cree **después** de que xterm haya parseado los bytes anteriores, así que la posición es exacta sin volver a parsear OSC en el frontend.
+- Los OSC de shell integration los interpreta el parser de xterm en el punto exacto del stream, así que los marcadores de bloque caen en su línea sin framing ni un segundo parser (ADR-0002, revisado en F3).
 - Control de flujo por acks: xterm confirma (`session_ack`) los bytes ya parseados y Rust no envía más con > 1 MiB sin confirmar; el lector se bloquea y el PTY frena al programa. Sin esto, Ctrl+C con salida masiva tardaba 3 s (F0).
 
 ### Ruta caliente (entrada)
@@ -97,15 +90,13 @@ Hilo lector PTY (std::thread, read bloqueante, buffer 64 KiB)
 
 | Crate | Tipo | Responsabilidad | Dependencias clave | No depende de |
 |-------|------|-----------------|--------------------|---------------|
-| `rudex-pty` | lib | Trait `PtyBackend` y su implementación con `portable-pty`. Spawn de shell login, resize y señales, `PtyReader`/`PtyWriter`, espera y exit del hijo. Módulo `shell_integration`: detecta el shell, escribe los scripts embebidos (`include_str!`) en el data dir y construye el env (`ZDOTDIR`, `--rcfile`, `XDG_DATA_DIRS`). Proceso en primer plano (`tcgetpgrp`) para el título. | portable-pty, rustix | tauri, tokio |
-| `rudex-term` | lib | `OscScanner`: parser `vte` que **solo** interpreta OSC 133 (A/B/C/D;exit), OSC 7 (cwd), OSC 0/2 (título), BEL y la entrada y salida de alt-screen (CSI ?1049). Parte el stream en `Frame::{Output, Mark}` sin copiar más de lo necesario. Codec de frames binarios (`encode`/`decode`, compartido con los tests). | vte | tauri, tokio |
-| `rudex-blocks` | lib | `BlockTracker`: máquina de estados (Prompt → Input → Running → Finished/Abandoned). `BlockStore` acotado (ring buffer, N bloques por sesión). Captura el comando (texto entre B y C desde la propiedad `cmdline` de OSC 133, o desde el input si no viene), los tiempos, el cwd y el exit code. Puro: no hace I/O. | — | tauri, tokio, pty |
-| `rudex-session` | lib | `Session` = PTY + scanner + tracker + coalescer. `SessionManager` (crear, attach, write, resize, close, pre-spawn). Hilos y canales. Expone un trait `FrameSink` para no depender de Tauri. | tokio, crossbeam-channel, rudex-pty/term/blocks | tauri |
+| `rudex-pty` | lib | Spawn del shell de login con `portable-pty` (sin trait hasta que haya un segundo backend), entorno del terminal y **shell integration**: scripts embebidos para zsh/bash/fish que emiten OSC 133/7, instalados en el data dir e inyectados por env/args sin tocar dotfiles (ADR-0007). | portable-pty | tauri, tokio |
+| `rudex-session` | lib | `Session` = PTY + hilos lector/emisor/waiter + coalescer + control de flujo por acks. La salida va a un `OutputSink`, así que no depende de Tauri. | rudex-pty, rustix | tauri |
 | `rudex-ai-stats` | lib | Trait `UsageProvider`, `ClaudeCodeProvider`, `Ingestor` (discover → cursor por fichero → parse incremental → upsert), `UsageStore` (SQLite), `PricingTable` (TOML embebido + override), consultas de agregados, `WindowEstimator` (ventanas de 5 h) y watcher con debounce. | rusqlite (bundled), notify, serde_json, time | tauri, red |
 | `rudex-config` | lib | Schema `Config` (serde + defaults + validación con mensajes legibles), `Theme` (paleta ANSI + tokens de UI), `Keymap` (parseo de acordes y detección de conflictos), rutas XDG y macOS y hot-reload. | serde, toml, notify, directories | tauri |
 | `src-tauri` (`rudex-app`) | bin | Plugins mínimos, comandos, canales, eventos, menú, capabilities y `State<AppState>`. Comandos en `session.rs` y `config.rs`. **Sin lógica de dominio.** | tauri 2, todos los anteriores | — |
 
-Grafo de dependencias, acíclico: `pty, term, blocks, config, ai-stats` → `session (pty+term+blocks)` → `app`. Sin crate `ipc` ni `xtask`: los DTOs de payload viven en el crate que los define (p. ej. `rudex-config`) con `#[derive(TS)]`, y las tareas auxiliares son tests o pasos de CI.
+Grafo de dependencias, acíclico: `pty, config, ai-stats` → `session (pty)` → `app`. Los bloques viven en el frontend (`src/terminal/blocks.ts`, ADR-0002 revisado). Sin crate `ipc` ni `xtask`: los DTOs de payload viven en el crate que los define (p. ej. `rudex-config`) con `#[derive(TS)]`, y las tareas auxiliares son tests o pasos de CI.
 
 ## 4. Contratos IPC
 
@@ -133,30 +124,9 @@ Grafo de dependencias, acíclico: `pty, term, blocks, config, ai-stats` → `ses
 
 Todos devuelven `Result<T, IpcError { code, message }>`, con un `code` enumerado y estable.
 
-### 4.2 Canal por sesión (`tauri::ipc::Channel<tauri::ipc::Response>`, binario)
+### 4.2 Canal por sesión (`tauri::ipc::Channel<InvokeResponseBody>`, binario)
 
-Formato de frame (little endian), concatenados en un lote:
-
-```
-[u8 tag][u32 len][len bytes payload]
-tag 0x01 OUTPUT   payload = bytes crudos del PTY
-tag 0x02 EVENT    payload = JSON de SessionEvent (poco frecuente)
-```
-
-```ts
-type SessionEvent =
-  | { type: "blockStarted";  block: BlockDto }        // OSC 133;C
-  | { type: "blockFinished"; id: BlockId; exitCode: number | null; finishedAt: string }
-  | { type: "promptStarted"; id: BlockId }            // OSC 133;A
-  | { type: "cwdChanged";    cwd: string }
-  | { type: "titleChanged";  title: string }
-  | { type: "altScreen";     active: boolean }
-  | { type: "bell" }
-  | { type: "integration";   detected: boolean }
-  | { type: "exited";        code: number | null };
-```
-
-Se usa un único canal para que el orden entre salida y eventos sea total. JSON solo en eventos raros, nunca en la salida.
+Cada mensaje son **bytes crudos del PTY** (ArrayBuffer), agrupados por el coalescer. No hay framing: los eventos de bloque (OSC 133/7) viajan dentro del propio stream y los interpreta el parser de xterm, así que su orden respecto a la salida es exacto por construcción. El fin de sesión llega como evento global `session-exited`.
 
 ### 4.3 Eventos globales (`emit`)
 
@@ -185,22 +155,20 @@ pub struct Session {
     state: SessionState,           // Running | Exited { code: Option<i32> }
     created_at: OffsetDateTime,
 }
+```
 
-// rudex-blocks
-pub struct BlockId(u64);           // monotónico por sesión
-pub struct Block {
-    id: BlockId,
-    command: Option<String>,
-    cwd: Option<PathBuf>,
-    prompt_at: OffsetDateTime,
-    started_at: Option<OffsetDateTime>,
-    finished_at: Option<OffsetDateTime>,
-    exit_code: Option<i32>,
-    state: BlockState,             // Prompt | Input | Running | Finished | Abandoned
-    used_alt_screen: bool,         // vim, claude… → el bloque no se puede colapsar a texto
+```ts
+// src/terminal/blocks.ts (frontend: ADR-0002 revisado en F3)
+interface Block {
+  id: number;                       // monotónico por terminal
+  state: "prompt" | "running" | "finished" | "abandoned";
+  prompt: IMarker; output?: IMarker; end?: IMarker;   // markers de xterm: siguen a su línea al hacer scroll
+  command?: string; cwd?: string; exitCode?: number;
+  startedAt?: number; finishedAt?: number;            // duración derivada
+  usedAltScreen: boolean;           // vim, claude… → sin salida en el buffer normal: ni plegar ni copiar salida
+  truncated: boolean;               // la scrollback lo ha descartado
 }
-// Duración = derivada (finished_at - started_at); no se almacena.
-// La salida NO vive en Rust: el texto lo extrae el frontend del buffer de xterm entre markers.
+// La salida no se duplica: se lee del buffer de xterm entre markers.
 ```
 
 ```ts
@@ -281,7 +249,7 @@ Modo WAL. Migraciones con `rusqlite_migration`. La BD es una **caché reconstrui
 | Unit | FSM de bloques (tabla de transiciones), scanner OSC (fragmentado arbitrario: property tests con `proptest`), codec de frames, parseo de config y keymap, parser JSONL de Claude, precios y ventanas | cada crate |
 | Golden | Fixtures JSONL reales anonimizados por versión de Claude Code; frames binarios compartidos Rust↔TS | `fixtures/` |
 | Integración | PTY real: spawn de `bash --norc` y zsh con la integración, comandos y asserts sobre los `BlockEvent`; ingest sobre un directorio temporal con append incremental | `crates/*/tests/` |
-| Frontend | Vitest: decodeFrames, stores, BlockDecorations con xterm headless | `src/**/*.test.ts` |
+| Frontend | Vitest: stores, keymap y la FSM de bloques con `@xterm/headless` (parser real) | `src/**/*.test.ts` |
 | E2E (v1) | WebDriver de Tauri (Linux) para el smoke test | `e2e/` |
 | Bench | `criterion` del scanner y el coalescer; harness de throughput (`cat` de 100 MB) y de latencia | `benches/` (`cargo bench`) |
 
@@ -307,6 +275,9 @@ Modo WAL. Migraciones con `rusqlite_migration`. La BD es una **caché reconstrui
 | F2 | ts-rs en lugar de tauri-specta (solo tipos de payload) | tauri-specta sigue en RC y no tipa el canal binario (ADR-0004). |
 | F2 | Título de pestaña: OSC 0/2 o el nombre del shell | El proceso en primer plano necesita `libproc` (`unsafe`) en macOS; se aplaza. |
 | F2 | Shell que termina → se cierra su pestaña; la última cierra la app | Comportamiento estándar de los terminales con pestañas. |
+| F3 | **Bloques en el frontend** (xterm `registerOscHandler`); sin `rudex-term`, `rudex-blocks` ni framing | Decisión del usuario (ADR-0002 revisado): el parser de xterm ya sitúa el OSC en su línea; la mitad de código. Los bloques no sobreviven a recargar el webview. |
+| F3 | Plegar = capa que tapa la salida; el espacio se mantiene | xterm no puede ocultar líneas de su grid; un pliegue real exige renderer propio (ADR-0001). |
+| F3 | bash < 4.4 (el de macOS) sin bloques | No tiene `PS0`: no se distingue un comando de un Enter vacío. zsh, fish y bash ≥ 4.4 tienen bloques completos. |
 
 ## 10. Fuera de alcance (explícito)
 Bloques tipo tarjeta y editor de input propio · Windows/ConPTY · proveedores remotos o APIs · sync entre máquinas · bloques sobre ssh (sin integración remota se degrada a RF-05) · renderer nativo (wgpu) · updater dentro de la app (por la regla de "sin red") · restaurar el scrollback.

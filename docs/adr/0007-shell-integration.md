@@ -1,14 +1,15 @@
 # ADR-0007 — Shell integration
 
-- **Estado:** Propuesto
+- **Estado:** Aceptado (implementado en F3)
 
 ## Decisión
-Scripts propios (`rudex.zsh`, `rudex.bash`, `rudex.fish`) embebidos con `include_str!` y escritos en `<data_dir>/shell-integration/` al arrancar, solo si cambia el hash. Se inyectan sin tocar los dotfiles del usuario:
-- **zsh**: `ZDOTDIR` temporal cuyo `.zshenv`/`.zshrc` restaura el `ZDOTDIR` original, hace `source` de los dotfiles del usuario y después instala los hooks (`precmd`/`preexec`).
-- **bash**: `bash --rcfile <script>`, que carga `~/.bashrc` y después instala `PROMPT_COMMAND` + trap DEBUG (o `bash-preexec` embebido).
-- **fish**: `XDG_DATA_DIRS` prefijado con un directorio que contiene `fish/vendor_conf.d/rudex.fish`.
-- Secuencias: `OSC 133;A` (prompt), `;B` (fin de prompt), `;C;cmdline=<urlencoded>` (ejecución), `;D;<exit>` (fin) y `OSC 7` (cwd).
-- Variable `RUDEX_SHELL_INTEGRATION=1` para evitar la doble inyección en subshells. Opt-out con `shell.integration = false`.
+Scripts propios en `crates/rudex-pty/shell/`, embebidos con `include_str!` y escritos en `<data_dir>/shell-integration/` al arrancar (solo los que cambian). Se inyectan sin tocar ningún dotfile:
+- **zsh**: `ZDOTDIR=<dir>/zsh`. Nuestro `.zshenv` devuelve el `ZDOTDIR` original (`RUDEX_ZDOTDIR`), carga el `.zshenv` del usuario y, si es interactivo, `rudex.zsh` (hooks con `add-zsh-hook`, que conviven con oh-my-zsh, p10k y starship). `.zprofile`/`.zshrc`/`.zlogin` se leen después del directorio del usuario.
+- **bash**: `bash --init-file <dir>/rudex.bash`, que emula un shell de login (`/etc/profile` + el primero de `~/.bash_profile`, `~/.bash_login`, `~/.profile`) y añade `PROMPT_COMMAND` y `PS0`. Sin `PS0` (bash < 4.4, el de macOS) no hay bloques.
+- **fish**: `XDG_DATA_DIRS` prefijado con `<dir>` (que contiene `fish/vendor_conf.d/rudex.fish`); el script restaura el valor original.
+- **Secuencias**: `OSC 133;A` (prompt), `OSC 133;C;<cmd>` (ejecución; `\` y `\n` escapados, sin otros caracteres de control), `OSC 133;D;<exit>` (fin) y `OSC 7;file://<host><cwd>`. Se omite `133;B`: los prompts que se reescriben en cada `precmd` (p10k, starship) lo borrarían, y no hace falta para los bloques.
+- Opt-out con `[shell] integration = false` (aplica a pestañas nuevas). Cualquier otro shell arranca como siempre (RF-05).
+- Tests: shells reales sobre un PTY con un `HOME` temporal (`crates/rudex-session/tests/integration.rs`), y una matriz en CI con zsh pelado, starship y oh-my-zsh + powerlevel10k.
 
 ## Alternativas descartadas
 | Alternativa | Motivo |

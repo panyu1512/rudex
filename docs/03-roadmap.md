@@ -57,7 +57,7 @@ Criterios de aceptación:
 - Dos temas incluidos (claro y oscuro).
 
 ## F3 — Bloques de comandos (`v0.3`) · XL
-Crates: `rudex-term` (OscScanner) y `rudex-blocks`, más `shell_integration` en `rudex-pty`. Frontend: BlockDecorations.
+Shell integration en `rudex-pty`; bloques en el frontend (`src/terminal/blocks.ts` + decoraciones), tras la revisión del ADR-0002.
 
 Criterios de aceptación:
 - La integración se inyecta sola en zsh, bash y fish y no modifica los dotfiles. Hay opt-out con `shell.integration = false`.
@@ -66,7 +66,8 @@ Criterios de aceptación:
 - Los bloques con alt-screen (vim, claude) se marcan y no se colapsan a texto.
 - Un shell sin integración (`ssh`, `sh`) funciona como terminal clásico sin errores (RF-05).
 - Matriz de integración en CI: zsh pelado, oh-my-zsh + p10k, starship, bash y fish.
-- Proptest del scanner con fragmentación arbitraria y tabla completa de transiciones de la FSM.
+- Tests de la FSM con `@xterm/headless` (el parser real de xterm, que ya resuelve la fragmentación; la proptest del escáner deja de aplicar).
+- Límites conocidos: plegar tapa la salida pero mantiene su espacio; bash < 4.4 (el de macOS) queda en modo clásico.
 - **Riesgo:** es la fase más incierta (R6). Se trocea en F3a (zsh + FSM + gutter) y F3b (bash, fish, copiar, colapsar y re-ejecutar).
 
 ## F4 — Panel de IA: Claude Code (`v0.4`, MVP) · L

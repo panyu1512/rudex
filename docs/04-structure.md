@@ -9,9 +9,7 @@ rudex/
 ├── deny.toml                  # cargo-deny: prohíbe clientes HTTP (RNF-07) y fija licencias permitidas
 ├── crates/
 │   ├── rudex-pty/             # PtyBackend, spawn, resize, señales
-│   │   └── shell/rudex.{zsh,bash,fish}   # scripts de shell integration (vacíos, F3)
-│   ├── rudex-term/            # OscScanner (vte) + codec de frames
-│   ├── rudex-blocks/          # BlockTracker (FSM OSC 133)
+│   │   └── shell/{zsh/.zshenv,rudex.zsh,rudex.bash,fish/rudex.fish}   # shell integration (OSC 133/7)
 │   ├── rudex-session/         # Session, SessionManager, coalescer
 │   ├── rudex-ai-stats/        # UsageProvider, ClaudeCodeProvider, SQLite
 │   └── rudex-config/          # Config TOML, temas, keymap
@@ -22,8 +20,8 @@ rudex/
 │   └── src/{main.rs,session.rs,config.rs,bench.rs}
 ├── src/                       # React 19 + TS strict
 │   ├── main.tsx, App.tsx
-│   ├── ipc/{bindings.ts,frames.ts}       # bindings generados (tauri-specta) + codec espejo
-│   ├── terminal/{registry.ts,blocks.ts}  # TerminalRegistry y decoraciones de bloque
+│   ├── ipc/{commands.ts,bindings/}       # wrappers de comandos + tipos generados (ts-rs)
+│   ├── terminal/{registry.ts,blocks.ts,blockDecorations.ts}  # TerminalRegistry, FSM de bloques y su dibujo
 │   ├── stores/{tabs.ts,ai.ts}            # Zustand
 │   └── components/
 ├── index.html, package.json, tsconfig.json, vite.config.ts, eslint.config.js
