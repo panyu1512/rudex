@@ -82,12 +82,13 @@ jobs:
       - run: npx tauri build --no-bundle
       # The first launch of a freshly built binary on a fresh VM is dominated by cold caches (dyld, the OS scanning the
       # new binary): warm up once, then time a second run. Budgets are for VMs and catch gross regressions only.
+      # Warm runs on the macOS VMs still range 3.7–5.6 s (vs ~0.45 s on a laptop), hence 10 s like Linux.
       - name: Smoke run (macOS)
         if: runner.os == 'macOS'
         run: |
           RUDEX_BENCH=smoke perl -e 'alarm 180; exec @ARGV' ./target/release/rudex > /dev/null 2>&1 || true
           RUDEX_BENCH=smoke perl -e 'alarm 180; exec @ARGV' ./target/release/rudex > report.json || true
-          node scripts/check-smoke.mjs report.json 5000
+          node scripts/check-smoke.mjs report.json 10000
       - name: Smoke run (Linux, software rendering)
         if: runner.os == 'Linux'
         env:
