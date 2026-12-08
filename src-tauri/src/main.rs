@@ -3,25 +3,21 @@
 #![allow(clippy::needless_pass_by_value)] // #[tauri::command] receives State, AppHandle and args by value
 
 mod bench;
-mod ipc;
+mod config;
 mod session;
 
-use tauri::Manager;
+use tauri::Manager as _;
 use tauri::webview::PageLoadEvent;
 
 fn main() {
     bench::START.get_or_init(std::time::Instant::now);
     tauri::Builder::default()
-        .manage(session::Sessions::default())
         .setup(|app| {
             bench::bench_mark("window_created"); // config windows exist by now: RNF-01 "window visible"
+            config::init(app.handle());
             // Prespawn: the shell starts while the webview is still loading (RNF-01).
             let shell = rudex_session::Session::spawn(rudex_pty::shell_command(None), 80, 24)?;
-            app.state::<session::Sessions>()
-                .0
-                .lock()
-                .map_err(|e| e.to_string())?
-                .insert(session::PRESPAWNED, shell);
+            app.manage(session::Sessions::with_prespawned(shell));
             Ok(())
         })
         .on_page_load(|_, payload| {
@@ -31,6 +27,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             session::session_attach,
+            session::session_create,
+            session::session_close,
+            config::config_get,
             session::session_write,
             session::session_resize,
             session::session_ack,

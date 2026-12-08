@@ -1,20 +1,39 @@
-//! Session commands: the webview end of rudex-session.
-//! shortcut: one window, so a finished shell closes the app; F2 (tabs) closes the tab instead.
+//! Session commands: the webview end of rudex-session. Each tab owns one session.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use rudex_session::{OutputSink, Session};
+use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Id of the session spawned before the webview loads (RNF-01).
 pub const PRESPAWNED: u32 = 0;
 
-#[derive(Default)]
-pub struct Sessions(pub Mutex<HashMap<u32, Session>>);
+pub struct Sessions {
+    map: Mutex<HashMap<u32, Session>>,
+    next_id: AtomicU32,
+}
+
+impl Sessions {
+    pub fn with_prespawned(session: Session) -> Self {
+        Self {
+            map: Mutex::new(HashMap::from([(PRESPAWNED, session)])),
+            next_id: AtomicU32::new(PRESPAWNED + 1),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct SessionInfo {
+    id: u32,
+    shell: String,
+}
 
 struct ChannelSink {
+    id: u32,
     output: Channel<InvokeResponseBody>,
     app: AppHandle,
 }
@@ -24,8 +43,17 @@ impl OutputSink for ChannelSink {
         self.output.send(InvokeResponseBody::Raw(bytes)).is_ok()
     }
 
+    /// The shell ended (or its tab was closed): drop the tab; with no tabs left, quit.
     fn exited(&self, _code: Option<u32>) {
-        self.app.exit(0);
+        let _ = self.app.emit("session-exited", self.id);
+        let sessions = self.app.state::<Sessions>();
+        let Ok(mut map) = sessions.map.lock() else {
+            return;
+        };
+        map.remove(&self.id);
+        if map.is_empty() {
+            self.app.exit(0);
+        }
     }
 }
 
@@ -34,11 +62,18 @@ fn with<T>(
     id: u32,
     f: impl FnOnce(&mut Session) -> std::io::Result<T>,
 ) -> Result<T, String> {
-    let mut sessions = state.0.lock().map_err(|e| e.to_string())?;
+    let mut sessions = state.map.lock().map_err(|e| e.to_string())?;
     let session = sessions
         .get_mut(&id)
         .ok_or_else(|| format!("no session {id}"))?;
     f(session).map_err(|e| e.to_string())
+}
+
+fn info(id: u32) -> SessionInfo {
+    SessionInfo {
+        id,
+        shell: rudex_pty::shell_name(),
+    }
 }
 
 #[tauri::command]
@@ -47,11 +82,39 @@ pub fn session_attach(
     state: State<'_, Sessions>,
     id: u32,
     output: Channel<InvokeResponseBody>,
-) -> Result<(), String> {
+) -> Result<SessionInfo, String> {
     with(&state, id, |s| {
-        s.attach(ChannelSink { output, app });
-        Ok(())
+        s.attach(ChannelSink { id, output, app });
+        Ok(info(id))
     })
+}
+
+#[tauri::command]
+pub fn session_create(
+    app: AppHandle,
+    state: State<'_, Sessions>,
+    cols: u16,
+    rows: u16,
+    output: Channel<InvokeResponseBody>,
+) -> Result<SessionInfo, String> {
+    let session =
+        Session::spawn(rudex_pty::shell_command(None), cols, rows).map_err(|e| e.to_string())?;
+    let id = state.next_id.fetch_add(1, Ordering::Relaxed);
+    session.attach(ChannelSink { id, output, app });
+    state
+        .map
+        .lock()
+        .map_err(|e| e.to_string())?
+        .insert(id, session);
+    Ok(info(id))
+}
+
+/// Closing a tab: dropping the session hangs up its process group; `exited` then cleans up.
+#[tauri::command]
+pub fn session_close(state: State<'_, Sessions>, id: u32) -> Result<(), String> {
+    let session = state.map.lock().map_err(|e| e.to_string())?.remove(&id);
+    drop(session); // outside the lock: `exited` needs it
+    Ok(())
 }
 
 #[tauri::command]

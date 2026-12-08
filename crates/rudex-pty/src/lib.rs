@@ -22,6 +22,19 @@ pub fn shell_command(cwd: Option<&Path>) -> CommandBuilder {
     cmd
 }
 
+/// Name of the user's shell (`zsh`), shown as the tab title until the shell sets one.
+#[must_use]
+pub fn shell_name() -> String {
+    std::env::var("SHELL")
+        .ok()
+        .and_then(|s| {
+            Path::new(&s)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| "shell".into())
+}
+
 /// Terminal size in cells.
 #[must_use]
 pub fn size(cols: u16, rows: u16) -> PtySize {
