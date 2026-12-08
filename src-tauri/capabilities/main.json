@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Minimal allowlist: no fs, shell, http or opener plugins in the webview (RNF-06).",
+  "windows": ["main"],
+  "permissions": ["core:event:default", "core:window:default"]
+}
