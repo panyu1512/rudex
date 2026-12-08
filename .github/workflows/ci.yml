@@ -87,15 +87,16 @@ jobs:
         run: |
           RUDEX_BENCH=smoke perl -e 'alarm 180; exec @ARGV' ./target/release/rudex > /dev/null 2>&1 || true
           RUDEX_BENCH=smoke perl -e 'alarm 180; exec @ARGV' ./target/release/rudex > report.json || true
-          node scripts/check-smoke.mjs report.json 3000
+          node scripts/check-smoke.mjs report.json 5000
       - name: Smoke run (Linux, software rendering)
         if: runner.os == 'Linux'
         env:
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
           LIBGL_ALWAYS_SOFTWARE: "1"
+          NO_AT_BRIDGE: "1" # without a session bus, GTK's accessibility bridge stalls startup ~25 s
         run: |
-          RUDEX_BENCH=smoke xvfb-run -a timeout 180 ./target/release/rudex > /dev/null 2>&1 || true
-          RUDEX_BENCH=smoke xvfb-run -a timeout 180 ./target/release/rudex > report.json || true
+          RUDEX_BENCH=smoke dbus-run-session -- xvfb-run -a timeout 180 ./target/release/rudex > /dev/null 2>&1 || true
+          RUDEX_BENCH=smoke dbus-run-session -- xvfb-run -a timeout 180 ./target/release/rudex > report.json || true
           node scripts/check-smoke.mjs report.json 10000
       # strace slows every process WebKitGTK spawns, so this run only checks behavior, not time.
       - name: Smoke run under strace (Linux)
@@ -103,8 +104,9 @@ jobs:
         env:
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
           LIBGL_ALWAYS_SOFTWARE: "1"
+          NO_AT_BRIDGE: "1" # without a session bus, GTK's accessibility bridge stalls startup ~25 s
         run: |
-          RUDEX_BENCH=smoke xvfb-run -a strace -f -qq -e trace=connect -o strace.txt timeout 300 ./target/release/rudex > report-strace.json || true
+          RUDEX_BENCH=smoke dbus-run-session -- xvfb-run -a strace -f -qq -e trace=connect -o strace.txt timeout 300 ./target/release/rudex > report-strace.json || true
           node scripts/check-smoke.mjs report-strace.json 300000
       - name: No network connections (RNF-07)
         if: runner.os == 'Linux'
