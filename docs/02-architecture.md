@@ -282,6 +282,10 @@ Modo WAL. Migraciones con `rusqlite_migration`. La BD es una **caché reconstrui
 | F4 | Un solo comando `ai_dashboard` (+ `ai_reindex`) en lugar de `ai_summary`/`ai_timeseries`/`ai_breakdown`/`ai_window`/`ai_providers` | El panel lo pide todo a la vez; una consulta de ~3 ms con datos reales. |
 | F4 | Esquema SQLite versionado con `PRAGMA user_version`; si cambia, se borra y se reconstruye | Es una caché derivada de los logs: no hace falta `rusqlite_migration`. |
 | F4 | Contexto largo con umbral fijo de 100K tokens de prompt | Es el único caso en la tabla de precios (Haiku 5.5) y permite agrupar en SQL. |
+| F5 | Presupuestos de rendimiento como **umbrales absolutos holgados** (bundle ≤ 750 KB, sesión ≥ 12 MiB/s, ingesta de 100 MB < 3 s, arranque en el smoke < 1,5 s en macOS y < 5 s en Linux bajo xvfb) en lugar de «regresión > 10 %» | En runners compartidos el ruido supera el 10 %. Las cifras se publican en el resumen del job para ver la tendencia. |
+| F5 | OSC 52 sin soporte (ni lectura ni escritura del portapapeles) | Más seguro que «escritura con confirmación», y nadie lo ha pedido. xterm 6 lo ignora sin `addon-clipboard`. |
+| F5 | macOS firmado *ad-hoc* y sin notarizar; Homebrew aplazado | No hay cuenta de Apple Developer. Los casks oficiales exigen notarización. |
+| F5 | El cuello de botella del throughput es la lectura del PTY de macOS (~36 MiB/s solo la sesión), no xterm (~80 MiB/s) | Medido con `crates/rudex-session/tests/throughput.rs`. Si hiciera falta más, se optimizaría la lectura (buffers reutilizados, lecturas mayores). |
 
 ## 10. Fuera de alcance (explícito)
 Bloques tipo tarjeta y editor de input propio · Windows/ConPTY · proveedores remotos o APIs · sync entre máquinas · bloques sobre ssh (sin integración remota se degrada a RF-05) · renderer nativo (wgpu) · updater dentro de la app (por la regla de "sin red") · restaurar el scrollback.

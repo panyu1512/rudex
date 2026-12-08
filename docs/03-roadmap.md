@@ -102,6 +102,19 @@ Criterios de aceptación:
   - Homebrew cask.
 - README con instalación, configuración y la sección de privacidad ("nada sale del equipo").
 
+Implementado en F5:
+- **Seguridad:** los enlaces OSC 8 pasan por la validación `http(s)` de Rust; los títulos se sanean (caracteres de control y bidi, máx. 80); OSC 52 no se soporta.
+- **Búsqueda** en el scrollback (⌘F / Ctrl+Shift+F).
+- **CI:**
+  - límite de tamaño del bundle;
+  - suelos de rendimiento en Rust;
+  - smoke de la app real en macOS y Linux;
+  - `strace` sin conexiones de red.
+- **Release:** workflow con tag `v*` que deja un borrador de release.
+- **Documentación:** README y licencias.
+
+Quedan fuera la notarización y Homebrew, por falta de cuenta de Apple (ver el §9 de la arquitectura).
+
 ## F6 — v1 (`v1.0`) · XL
 Cada punto es independiente y se puede publicar como `v0.6`, `v0.7`… según se vaya terminando:
 - Proveedores **Codex CLI**, **Gemini CLI** y **opencode** (S–M cada uno): implementar el trait, sus fixtures y activarlos o desactivarlos por config.

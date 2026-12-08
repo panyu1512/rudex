@@ -25,7 +25,11 @@ rudex/
 │   ├── stores/{tabs.ts,ai.ts}            # Zustand
 │   └── components/
 ├── index.html, package.json, tsconfig.json, vite.config.ts, eslint.config.js
-└── .github/workflows/ci.yml   # macOS + Ubuntu 24.04: lint, test, build, fmt, clippy -D warnings, cargo test, cargo-deny
+├── scripts/check-smoke.mjs     # valida el informe de RUDEX_BENCH=smoke en la CI
+├── README.md, LICENSE-MIT, LICENSE-APACHE
+└── .github/workflows/
+    ├── ci.yml                 # lint, tests, clippy, deny, bindings, bundle ≤ 750 KB, suelos de rendimiento, matriz de shells, smoke (macOS/Linux) y strace sin red
+    └── release.yml            # tag v* → borrador de release: .dmg/.app (universal, ad-hoc), AppImage/.deb/.rpm
 ```
 
 ## Versiones previstas (a 2026-12-08)
