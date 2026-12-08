@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  DEBIAN_FRONTEND: noninteractive # apt must never wait for an answer (sudo drops it: also passed inline)
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -16,6 +19,7 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -23,7 +27,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf zsh fish
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf zsh fish
       - name: fish for the integration tests
         if: runner.os == 'macOS'
         run: brew install fish
@@ -50,6 +54,7 @@ jobs:
   # Shell integration under popular prompt setups (ADR-0007, risk R6).
   shell-matrix:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -60,12 +65,12 @@ jobs:
             zshrc: 'eval "$(/tmp/bin/starship init zsh)"'
           - prompt: oh-my-zsh + powerlevel10k
             zshrc: >-
-              POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD=true; DISABLE_AUTO_UPDATE=true; ZSH=/tmp/ohmyzsh; ZSH_THEME="";
+              POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD=true; DISABLE_AUTO_UPDATE=true; ZSH_DISABLE_COMPFIX=true; ZSH=/tmp/ohmyzsh; ZSH_THEME="";
               source $ZSH/oh-my-zsh.sh; source /tmp/p10k/powerlevel10k.zsh-theme
     name: shell-matrix (${{ matrix.prompt }})
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y zsh
+      - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y zsh
       - if: matrix.prompt == 'starship'
         run: mkdir -p /tmp/bin && curl -sS https://starship.rs/install.sh | sh -s -- -y -b /tmp/bin
       - if: matrix.prompt == 'oh-my-zsh + powerlevel10k'
@@ -80,6 +85,7 @@ jobs:
 
   deny:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       # Native install instead of the Docker action, which trips over rust-toolchain.toml (musl).

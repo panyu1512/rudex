@@ -82,6 +82,9 @@ fn start(shell: &Path, home: &Path) -> Run {
     cmd.env("HOME", home);
     cmd.env_remove("RUDEX_ZDOTDIR"); // never the developer's own ZDOTDIR
     cmd.env("BASH_SILENCE_DEPRECATION_WARNING", "1");
+    // Ubuntu's /etc/zsh/zshrc runs compinit, which stops at an interactive "insecure directories" question on
+    // CI runners (group-writable site-functions). Not ours to test.
+    cmd.env("skip_global_compinit", "1");
     let session = Session::spawn(cmd, 120, 40).unwrap();
     let out = Arc::new(Mutex::new(Vec::new()));
     let (tx, exit) = channel();
