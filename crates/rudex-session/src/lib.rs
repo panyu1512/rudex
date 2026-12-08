@@ -1,1 +1,1 @@
-//! Session = PTY + scanner + block tracker + output coalescer; SessionManager.
+//! Session = PTY + scanner + block tracker + output coalescer; `SessionManager`.

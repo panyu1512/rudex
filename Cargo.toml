@@ -7,38 +7,13 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.90"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/panyu1512/rudex"
 publish = false
 
-# Stack fijado en docs/02-architecture.md. Cada crate hereda con `dep.workspace = true` solo lo que use.
+# Solo lo que algún crate usa ya; el stack previsto está en docs/04-structure.md.
 [workspace.dependencies]
-rudex-pty = { path = "crates/rudex-pty" }
-rudex-term = { path = "crates/rudex-term" }
-rudex-blocks = { path = "crates/rudex-blocks" }
-rudex-session = { path = "crates/rudex-session" }
-rudex-ai-stats = { path = "crates/rudex-ai-stats" }
-rudex-config = { path = "crates/rudex-config" }
-
 tauri = { version = "2.13", features = [] }
 tauri-build = { version = "2.8", features = [] }
-tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
-specta = "=2.0.0-rc.28"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = "2"
-tracing = "0.1"
-time = { version = "0.3", features = ["serde"] }
 portable-pty = "0.9"
-rustix = { version = "1", features = ["process", "termios"] }
-vte = "0.15"
-crossbeam-channel = "0.5"
-rusqlite = { version = "0.43", features = ["bundled"] }
-rusqlite_migration = "2.9"
-notify = "9"
-toml = "1"
-directories = "6"
-proptest = "1"
-criterion = "0.8"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
