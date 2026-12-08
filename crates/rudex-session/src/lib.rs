@@ -7,7 +7,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rudex_pty::{ChildKiller, CommandBuilder, MasterPty, native_pty_system, size};
+use rudex_pty::{CommandBuilder, MasterPty, native_pty_system, size};
+use rustix::process::{Pid, Signal, kill_process_group};
 
 /// Upper bound of one message; the sender merges queued reads up to this size.
 pub const MAX_BATCH: usize = 256 * 1024;
@@ -78,7 +79,6 @@ impl Shared {
 pub struct Session {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
-    killer: Box<dyn ChildKiller + Send + Sync>,
     pid: Option<u32>,
     shared: Arc<Shared>,
 }
@@ -105,7 +105,6 @@ impl Session {
 
         let reader = pair.master.try_clone_reader().map_err(io::Error::other)?;
         let writer = pair.master.take_writer().map_err(io::Error::other)?;
-        let killer = child.clone_killer();
         let pid = child.process_id();
         let shared = Arc::new(Shared::default());
 
@@ -127,7 +126,6 @@ impl Session {
         Ok(Self {
             master: pair.master,
             writer,
-            killer,
             pid,
             shared,
         })
@@ -160,19 +158,17 @@ impl Session {
 }
 
 impl Drop for Session {
-    /// SIGHUP now; SIGKILL after a grace period if the child ignored it.
+    /// SIGHUP to the shell's process group now, SIGKILL after a grace period. The group, not the pid: a child
+    /// that ignores SIGHUP (or a shell that forked instead of exec'ing, like dash) would keep the PTY open.
     fn drop(&mut self) {
-        let _ = self.killer.kill();
-        let (shared, pid) = (Arc::clone(&self.shared), self.pid);
+        // The shell is a session leader (portable-pty calls setsid), so its pid is the group id.
+        let Some(pgid) = self.pid.and_then(|p| Pid::from_raw(p.cast_signed())) else {
+            return;
+        };
+        let _ = kill_process_group(pgid, Signal::HUP);
         let _ = spawn_named("pty-reaper", move || {
             thread::sleep(KILL_GRACE);
-            let alive = shared.lock().is_some_and(|s| !s.exited);
-            if let (true, Some(pid)) = (
-                alive,
-                pid.and_then(|p| rustix::process::Pid::from_raw(p.cast_signed())),
-            ) {
-                let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
-            }
+            let _ = kill_process_group(pgid, Signal::KILL); // ESRCH if everyone already left: ignored
         });
     }
 }

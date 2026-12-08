@@ -110,7 +110,8 @@ fn drop_hangs_up_the_child() {
 
 #[test]
 fn drop_kills_a_child_that_ignores_sighup() {
-    let session = Session::spawn(sh("trap '' HUP; sleep 100"), 80, 24).unwrap();
+    // Trailing `true` forces the shell to fork `sleep` instead of exec'ing it, as dash does on Linux.
+    let session = Session::spawn(sh("trap '' HUP; sleep 100; true"), 80, 24).unwrap();
     let (s, _out, exit) = sink();
     session.attach(s);
     sleep(Duration::from_millis(200)); // let the trap install
