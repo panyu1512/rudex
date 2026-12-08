@@ -2,7 +2,7 @@
 
 Estimation assumptions: a single developer, side project. Estimates are **relative**, in sizes: S = 1, M = 2, L = 4, XL = 8 points. No dates. Every phase ends in something usable and tagged (`v0.N`).
 
-Status: **F0–F5 done** (the MVP shipped as `v0.4.0`); F6 is next.
+Status: **F0–F5 done** (the MVP shipped as `v0.4.0`); F6 in progress (splits and layout restore done).
 
 ---
 
@@ -113,7 +113,13 @@ Implemented in F5:
 Notarization and Homebrew stay out (no Apple Developer account), and the budgets are absolute floors rather than "10 %" (noisy runners); see the architecture §9.
 
 ## F6 — v1 (`v1.0`) · XL
-Every item is independent and can ship as `v0.6`, `v0.7`… as it is finished:
+Every item is independent and can ship as `v0.6`, `v0.7`… as it is finished.
+
+Done:
+- **Splits**: binary pane tree per tab, ⌘D / ⇧⌘D, focus with ⌥⌘←/→, keyboard-resizable separators; new panes and tabs start in the focused pane's cwd.
+- **Restore**: tabs, panes, ratios, names and each pane's cwd (`state.json`, written atomically and never saved empty); the prespawned shell starts directly in the first pane's directory.
+
+Pending:
 - **Codex CLI**, **Gemini CLI** and **opencode** providers (S–M each): implement the trait, add fixtures, enable/disable in config.
 - **Tab↔AI session correlation** (RF-10): the foreground process and cwd are linked to the session, and the panel shows live metrics for that tab.
 - **Splits**: UI on top of the existing `PaneNode`, with keybindings and resize.

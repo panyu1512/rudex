@@ -4,7 +4,8 @@ A minimal terminal emulator for macOS and Linux with **command blocks** and an *
 
 - **A real terminal:** native PTY, your login shell, xterm.js with WebGL (falling back to the DOM renderer if WebGL fails).
 - **Blocks:** every command is a block with its status (exit code, duration, cwd). Navigate between them, copy the command or the output, fold and re-run them. Works with zsh, fish and bash ≥ 4.4, without touching your dotfiles.
-- **Tabs, themes, keybindings and configuration** in TOML, with hot-reload.
+- **Tabs and split panes**, restored with each pane's directory when you reopen the app.
+- **Themes, keybindings and configuration** in TOML, with hot-reload.
 - **AI usage:** tokens, estimated cost, the 5-hour window and history by day, project and model, read from `~/.claude/projects`.
 - **Privacy:** nothing leaves your machine (see below).
 
@@ -73,7 +74,10 @@ integration = true              # command blocks (new tabs)
 
 | Action | macOS | Linux |
 |---|---|---|
-| New tab / close | ⌘T / ⌘W | Ctrl+Shift+T / Ctrl+Shift+W |
+| New tab | ⌘T | Ctrl+Shift+T |
+| Close pane (the tab, if it is the last one) | ⌘W | Ctrl+Shift+W |
+| Split right / down | ⌘D / ⇧⌘D | Ctrl+Shift+D / Ctrl+Shift+S |
+| Next / previous pane | ⌥⌘→ / ⌥⌘← | Ctrl+Shift+N / Ctrl+Shift+P |
 | Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |
 | Move tab | ⇧⌘← / ⇧⌘→ | Ctrl+Shift+PageUp / PageDown |
 | Rename tab | ⇧⌘R | Ctrl+Shift+R |
@@ -85,6 +89,10 @@ integration = true              # command blocks (new tabs)
 | AI usage details | ⇧⌘A | Ctrl+Shift+A |
 | Zoom in / out / reset | ⌘= / ⌘− / ⌘0 | Ctrl+= / Ctrl+− / Ctrl+0 |
 | Copy / paste | ⌘C / ⌘V | Ctrl+Shift+C / Ctrl+Shift+V |
+
+## Restoring the window
+
+When you reopen Rudex it brings back your tabs, their split panes and the directory each pane was in (from the shell integration; panes without it start in your home folder). Scrollback is not restored. The layout is stored in `state.json` next to the usage cache; delete it to start fresh.
 
 ## Shell integration
 

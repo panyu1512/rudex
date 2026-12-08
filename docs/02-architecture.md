@@ -106,12 +106,13 @@ Acyclic dependency graph: `pty, config, ai-stats` → `session (pty)` → `app`.
 |---------|-------|--------|-------|
 | `config_get` | — | `Loaded { config, theme, keymap, errors }` | Called once at startup; later changes arrive as `config-changed`. |
 | `session_attach` | `id`, `output: Channel` | `SessionInfo { id, shell }` | For the prespawned session; flushes its buffer. |
-| `session_create` | `cols`, `rows`, `output: Channel` | `SessionInfo` | New tab. |
+| `session_create` | `cols`, `rows`, `output: Channel`, `cwd?` | `SessionInfo` | New tab or pane; a missing `cwd` falls back to HOME. |
 | `session_write` | `id`, `data: String` | `()` | Keyboard input and paste (xterm handles bracketed paste). |
 | `session_resize` | `id`, `cols`, `rows` | `()` | |
 | `session_ack` | `id`, `bytes` | `()` | Flow control. |
 | `session_close` | `id` | `()` | SIGHUP to the process group, SIGKILL after 500 ms. |
 | `open_url` | `url` | `()` | Only `http(s)`; opened from Rust (`open`/`xdg-open`). |
+| `state_load` / `state_save` | — / `json` | `Option<String>` / `()` | Window layout (`<data_dir>/rudex/state.json`, atomic write). Rust reads only `startupCwd`, to prespawn the shell there. |
 | `ai_dashboard` | — | `Dashboard` | Totals, 30-day series, projects, models, 5-hour window, status. |
 | `ai_reindex` | — | `()` | Rebuilds the usage cache from the logs. |
 | `bench_mode`, `bench_mark`, `bench_report` | — | — | Benchmark/smoke harness (`RUDEX_BENCH`). |
@@ -251,6 +252,8 @@ WAL mode. Versioned with `PRAGMA user_version`: a schema change drops and rebuil
 | F4 | AI usage as a fixed bottom bar + overlay details instead of a side panel | A side panel resized the terminal (shell redraw and reflow on every toggle). |
 | F5 | Performance budgets as **generous absolute floors** (bundle ≤ 750 KB, session ≥ 12 MiB/s, 100 MB ingest < 3 s, warm smoke startup < 5 s on a macOS VM and < 10 s on Linux under xvfb, after an untimed warm-up launch; the strace run is not timed; on Linux the app runs under `dbus-run-session` with `NO_AT_BRIDGE=1`, since without a session bus GTK's accessibility bridge stalls startup ~25 s) instead of "regression > 10 %" | On shared runners the noise exceeds 10 %. The numbers go to the job summary to watch the trend. |
 | F5 | No OSC 52 support (programs can neither read nor write the clipboard) | Safer than "write with confirmation", and nobody asked for it. xterm 6 ignores it without `addon-clipboard`. |
+| F6 | Splits render the active tab's pane tree; terminals are moved between pane slots and an off-screen parking lot (not `display:none`, where xterm cannot measure) | Keeps each xterm instance and its scrollback across splits, closes and tab switches. |
+| F6 | `close_tab` closes the focused pane (the tab when it is the last one); pane focus on macOS is ⌥⌘←/→ rather than ⌘[ / ⌘] | Standard in tabbed terminals; `[` and `]` need Option on many keyboard layouts. |
 | F5 | macOS signed *ad hoc*, not notarized; Homebrew postponed | No Apple Developer account. Official casks require notarization. |
 | F5 | The throughput bottleneck is the macOS PTY read (~36 MiB/s for the session alone), not xterm (~80 MiB/s) | Measured with `crates/rudex-session/tests/throughput.rs`. If more is needed, optimize the read (reused buffers, larger reads). |
 
