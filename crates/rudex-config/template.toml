@@ -1,0 +1,17 @@
+# Rudex configuration. Saved changes apply immediately.
+# Every key is optional; the values below are the defaults.
+
+theme = "rudex-dark"        # "rudex-dark", "rudex-light" or a file in themes/<name>.toml
+
+[font]
+family = "Menlo, 'DejaVu Sans Mono', monospace"
+size = 13                   # 6–72
+
+[terminal]
+scrollback = 10000          # lines kept per tab, up to 1000000
+
+[keybindings]
+# Your bindings override the defaults ("chord" = "action"). Modifiers: ctrl, alt, shift, cmd.
+# Actions: new_tab, close_tab, next_tab, prev_tab, move_tab_left, move_tab_right, rename_tab,
+#          zoom_in, zoom_out, zoom_reset, copy, paste
+# "cmd+k" = "new_tab"

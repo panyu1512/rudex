@@ -16,6 +16,11 @@ tauri-build = { version = "2.8", features = [] }
 portable-pty = "0.9"
 rustix = { version = "1", features = ["process"] }
 rudex-pty = { path = "crates/rudex-pty" }
+rudex-config = { path = "crates/rudex-config" }
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+notify = "9"
+ts-rs = "12"
 rudex-session = { path = "crates/rudex-session" }
 
 [workspace.lints.rust]

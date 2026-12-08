@@ -17,6 +17,8 @@ tauri-build.workspace = true
 tauri.workspace = true
 rudex-pty.workspace = true
 rudex-session.workspace = true
+rudex-config.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true
