@@ -22,12 +22,19 @@ pub fn init(app: &AppHandle) {
     let dir_to_watch = dir.clone();
     let watcher = rudex_config::watch(&dir_to_watch, move || reload(&handle, &dir))
         .map(|w| Box::new(w) as Box<dyn Any + Send>)
-        .map_err(|e| eprintln!("config hot-reload disabled: {e}"))
+        .map_err(|e| crate::applog::warn(&format!("config hot-reload disabled: {e}")))
         .ok();
     app.manage(ConfigState {
         loaded: Mutex::new(loaded),
         _watcher: Mutex::new(watcher),
     });
+}
+
+/// The config as loaded now (defaults before `init`).
+pub fn current(app: &AppHandle) -> rudex_config::Config {
+    app.try_state::<ConfigState>()
+        .and_then(|s| s.loaded.lock().ok().map(|l| l.config.clone()))
+        .unwrap_or_default()
 }
 
 fn reload(app: &AppHandle, dir: &std::path::Path) {

@@ -22,6 +22,7 @@ rudex-ai-stats.workspace = true
 notify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+time = { workspace = true, features = ["formatting"] }
 
 [lints]
 workspace = true

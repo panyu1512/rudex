@@ -16,7 +16,7 @@ pub struct Integration(pub Option<std::path::PathBuf>);
 pub fn install_integration() -> Integration {
     let dir = rudex_pty::data_dir().and_then(|d| {
         rudex_pty::install_integration(&d)
-            .map_err(|e| eprintln!("shell integration disabled: {e}"))
+            .map_err(|e| crate::applog::warn(&format!("shell integration disabled: {e}")))
             .ok()
     });
     Integration(dir)

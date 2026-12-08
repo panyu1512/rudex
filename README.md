@@ -66,6 +66,9 @@ screen_reader = false           # VoiceOver / Orca support
 [shell]
 integration = true              # command blocks (new tabs)
 
+[ai]
+claude_code = true              # false: ~/.claude is never read and the usage bar is hidden (restart to re-enable)
+
 [keybindings]
 "cmd+k" = "new_tab"             # your bindings override the defaults
 ```
@@ -128,7 +131,11 @@ The AI panel reads **only** `~/.claude/projects/**/*.jsonl` and keeps a rebuilda
 - macOS: `~/Library/Application Support/rudex/usage.db`
 - Linux: `~/.local/share/rudex/usage.db`
 
-It stores token counts, model, date and project folder, **never the content of your conversations**.
+It stores token counts, model, date and project folder, **never the content of your conversations**. With `[ai] claude_code = false` Rudex does not read those logs at all; the existing cache is kept until you delete it.
+
+Rudex keeps a small local log of its own warnings and errors, rotated at 1 MiB (one old file kept):
+- macOS: `~/Library/Logs/dev.rudex.app/rudex.log`
+- Linux: `~/.local/share/dev.rudex.app/logs/rudex.log`
 
 Terminal security:
 - links (OSC 8 and detected URLs) only open if they are `http`/`https`;

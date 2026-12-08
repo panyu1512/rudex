@@ -3,6 +3,7 @@
 #![allow(clippy::needless_pass_by_value)] // #[tauri::command] receives State, AppHandle and args by value
 
 mod ai;
+mod applog;
 mod bench;
 mod config;
 mod session;
@@ -16,6 +17,9 @@ fn main() {
     tauri::Builder::default()
         .setup(|app| {
             bench::bench_mark("window_created"); // config windows exist by now: RNF-01 "window visible"
+            if let Ok(dir) = app.path().app_log_dir() {
+                applog::init(&dir);
+            }
             config::init(app.handle());
             // Prespawn: the shell starts while the webview is still loading (RNF-01).
             app.manage(session::install_integration());

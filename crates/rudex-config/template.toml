@@ -15,6 +15,9 @@
 [shell]
 # integration = true        # command blocks for zsh, bash and fish (no dotfile is changed); new tabs only
 
+[ai]
+# claude_code = true        # usage panel from ~/.claude/projects; false = never read (applies on restart)
+
 [keybindings]
 # Your bindings override the defaults ("chord" = "action"). Modifiers: ctrl, alt, shift, cmd.
 # Actions: new_tab, close_tab, next_tab, prev_tab, move_tab_left, move_tab_right, rename_tab,

@@ -27,6 +27,7 @@ pub struct Config {
     pub font: Font,
     pub terminal: Terminal,
     pub shell: Shell,
+    pub ai: Ai,
     /// User bindings, `"chord" = "action"`; they override the platform defaults.
     pub keybindings: BTreeMap<String, Action>,
 }
@@ -56,6 +57,20 @@ pub struct Shell {
     pub integration: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, deny_unknown_fields)]
+#[ts(export)]
+pub struct Ai {
+    /// Read Claude Code's local logs (`~/.claude/projects`). Off: they are never opened. Applies on restart.
+    pub claude_code: bool,
+}
+
+impl Default for Ai {
+    fn default() -> Self {
+        Self { claude_code: true }
+    }
+}
+
 impl Default for Shell {
     fn default() -> Self {
         Self { integration: true }
@@ -69,6 +84,7 @@ impl Default for Config {
             font: Font::default(),
             terminal: Terminal::default(),
             shell: Shell::default(),
+            ai: Ai::default(),
             keybindings: BTreeMap::new(),
         }
     }

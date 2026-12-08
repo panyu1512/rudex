@@ -258,6 +258,8 @@ WAL mode. Versioned with `PRAGMA user_version`: a schema change drops and rebuil
 | F6 | Pane ↔ AI session (RF-10) from the pane's running block (`claude …` command, its start time and cwd) matched to the first session logged in that directory after it started, instead of the process tree | No `libproc`/`unsafe` on macOS. Limits: needs shell integration; a resumed session (`claude --resume`) or two sessions started in the same directory at the same moment are not told apart. |
 | F6 | Screen reader mode is opt-in (`[terminal] screen_reader`), not detected | A webview cannot tell whether a screen reader is running, and xterm's accessibility tree costs on every write. |
 | F6 | Accessibility is audited by axe-core inside the smoke run (lazy chunk, bench mode only); serious/critical violations fail CI | Audits the real UI on both WebViews, not a test DOM. |
+| F6 | Local log (RNF-10) is a std-only leveled writer to `<app_log_dir>/rudex.log`, rotated at startup past 1 MiB, instead of `tracing` | Only rare warnings are logged: no spans or extra crates needed. Use `tracing` + `tracing-appender` if per-event logging is added. |
+| F6 | Providers are toggled with one boolean each under `[ai]` (RF-09); disabling applies at once in the UI, re-enabling on restart | Ingest and watchers start once at launch; a disabled provider's logs are never opened. |
 | F5 | macOS signed *ad hoc*, not notarized; Homebrew postponed | No Apple Developer account. Official casks require notarization. |
 | F5 | The throughput bottleneck is the macOS PTY read (~36 MiB/s for the session alone), not xterm (~80 MiB/s) | Measured with `crates/rudex-session/tests/throughput.rs`. If more is needed, optimize the read (reused buffers, larger reads). |
 

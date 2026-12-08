@@ -38,6 +38,11 @@ pub fn init(app: &AppHandle) {
         state.db.clone(),
     );
     app.manage(state);
+    if !crate::config::current(app).ai.claude_code {
+        return crate::applog::info(
+            "AI usage off ([ai] claude_code = false): ~/.claude is not read",
+        );
+    }
 
     let app = app.clone();
     let _ = std::thread::Builder::new()
@@ -50,7 +55,7 @@ pub fn init(app: &AppHandle) {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(store);
                 }
-                Err(e) => return eprintln!("AI usage disabled: {e}"),
+                Err(e) => return crate::applog::error(&format!("AI usage disabled: {e}")),
             }
             run_ingest(&app, &writer, provider.as_ref());
             // shortcut: watches the roots that exist now; a ~/.claude/projects created later is picked up on restart.
@@ -68,7 +73,10 @@ pub fn init(app: &AppHandle) {
                 }) {
                     Ok(w) => watchers.push(w),
                     Err(e) => {
-                        eprintln!("AI usage live updates disabled for {}: {e}", root.display());
+                        crate::applog::warn(&format!(
+                            "AI usage live updates disabled for {}: {e}",
+                            root.display()
+                        ));
                     }
                 }
             }
@@ -91,7 +99,7 @@ fn run_ingest(app: &AppHandle, writer: &Mutex<Option<Store>>, provider: &dyn Usa
             let _ = app.emit("ai-updated", ());
         }
         Ok(_) => {}
-        Err(e) => eprintln!("AI usage ingest failed: {e}"),
+        Err(e) => crate::applog::error(&format!("AI usage ingest failed: {e}")),
     }
 }
 

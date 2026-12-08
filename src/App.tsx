@@ -153,7 +153,7 @@ function run(action: Action) {
     case "find":
       return useSearch.getState().setOpen(true);
     case "toggle_ai_panel":
-      return useAi.getState().toggle();
+      return loaded().config.ai.claude_code ? useAi.getState().toggle() : undefined;
     case "toggle_block_fold": {
       const b = entry && registry.targetBlock(entry);
       if (entry && b) entry.blockView.toggleFold(b);
@@ -177,7 +177,8 @@ let started = false; // React StrictMode runs effects twice in dev
 
 export function App() {
   const activeTab = useTabs((s) => s.tabs.find((t) => t.id === s.active));
-  const aiOpen = useAi((s) => s.open);
+  const aiEnabled = useConfig((s) => s.loaded?.config.ai.claude_code ?? true);
+  const aiOpen = useAi((s) => s.open) && aiEnabled;
   const searchOpen = useSearch((s) => s.open);
   const activeId = activeTab ? sessionOf(activeTab) : undefined;
 
@@ -264,7 +265,7 @@ export function App() {
           </Suspense>
         )}
       </div>
-      <AiStatusBar />
+      {aiEnabled && <AiStatusBar />}
     </div>
   );
 }
