@@ -218,5 +218,8 @@ function options(loaded: Loaded) {
     scrollback: terminal.scrollback,
     theme: loaded.theme,
     screenReaderMode: terminal.screen_reader,
+    // Prompts like agnoster draw default-colored text on an ANSI background (black = foreground in light themes):
+    // xterm adjusts such text to WCAG AA contrast instead of leaving it invisible.
+    minimumContrastRatio: 4.5,
   };
 }
