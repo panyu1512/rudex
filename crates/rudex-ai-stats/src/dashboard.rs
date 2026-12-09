@@ -9,6 +9,9 @@ use ts_rs::TS;
 
 use crate::{LONG_CONTEXT, Pricing, Result, Store, Tokens};
 
+/// The provider whose 5-hour window the panel shows.
+const CLAUDE_CODE: &str = "claude-code";
+
 /// Claude's usage limits reset in 5-hour windows that start with the first message after the previous one ended.
 /// Not exposed locally: estimated like other tools do, with the start rounded down to the hour.
 const WINDOW_MS: i64 = 5 * 3_600_000;
@@ -75,7 +78,9 @@ pub struct Status {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Dashboard {
-    pub provider: String,
+    /// Last 30 days per provider id (`claude-code`, `opencode`), most expensive first. Always every provider,
+    /// whatever the filter: it lists the panel's tabs.
+    pub providers: Vec<Group>,
     pub today: Summary,
     pub last7: Summary,
     pub last30: Summary,
@@ -90,13 +95,15 @@ pub struct Dashboard {
     pub status: Status,
 }
 
-/// Accumulates rows of (model, long-context?, tokens, count), pricing each as it goes.
+/// Accumulates rows of (model, long-context?, tokens, count), pricing each as it goes: with the cost the provider
+/// reported when there is one, else from the price table.
 #[derive(Default)]
 struct Acc {
     summary: Summary,
 }
 
 impl Acc {
+    #[allow(clippy::too_many_arguments)] // one call shape for every query; a params struct would only add noise
     fn add(
         &mut self,
         pricing: &Pricing,
@@ -105,10 +112,11 @@ impl Acc {
         long: bool,
         tokens: &Tokens,
         n: u64,
+        reported: Option<f64>,
     ) {
         self.summary.tokens.add(tokens);
         self.summary.messages += n;
-        if let Some(c) = pricing.cost(model, tokens, long) {
+        if let Some(c) = reported.or_else(|| pricing.cost(model, tokens, long)) {
             self.summary.cost += c;
         } else {
             self.summary.partial_cost = true;
@@ -130,12 +138,20 @@ fn tokens(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Tokens> {
     })
 }
 
+/// The reported cost of a group of `n` rows: only when every row has one (`sum(cost)`, `count(cost)`).
+fn reported(sum: Option<f64>, with_cost: i64, n: u64) -> Option<f64> {
+    sum.filter(|_| with_cost.cast_unsigned() == n)
+}
+
+/// Usage of one provider, or of all of them together (`None`). The 5-hour window is Claude Code's own limit: it
+/// counts only Claude, and is absent for other providers.
+///
 /// # Errors
 /// On a database error.
 #[allow(clippy::too_many_lines)] // one pass per query, in panel order; splitting would only add plumbing
 pub fn dashboard(
     store: &Store,
-    provider: &str,
+    provider: Option<&str>,
     pricing: &Pricing,
     now_ms: i64,
 ) -> Result<Dashboard> {
@@ -152,28 +168,37 @@ pub fn dashboard(
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
     )?;
 
-    let sums = "sum(input), sum(output), sum(cw5), sum(cw1h), sum(cr), count(*)";
+    let sums =
+        "sum(input), sum(output), sum(cw5), sum(cw1h), sum(cr), count(*), sum(cost), count(cost)";
     let long = format!("(input + cw5 + cw1h + cr) > {LONG_CONTEXT}");
 
     let mut by_day: BTreeMap<String, Acc> = BTreeMap::new();
     let mut by_model: BTreeMap<String, Acc> = BTreeMap::new();
+    let mut by_provider: BTreeMap<String, Acc> = BTreeMap::new();
     let (mut today_acc, mut acc7, mut acc30) = (Acc::default(), Acc::default(), Acc::default());
     let mut stmt = conn.prepare(&format!(
-        "SELECT date(ts / 1000, 'unixepoch', 'localtime') AS d, model, {long}, {sums}
-         FROM usage WHERE provider = ?1 AND ts >= ?2 GROUP BY d, model, 3"
+        "SELECT date(ts / 1000, 'unixepoch', 'localtime') AS d, model, {long}, {sums}, provider
+         FROM usage WHERE ts >= ?1 GROUP BY d, provider, model, 3"
     ))?;
-    let rows = stmt.query_map(params![provider, cutoff30], |r| {
+    let rows = stmt.query_map(params![cutoff30], |r| {
+        let n = r.get::<_, i64>(8)?.cast_unsigned();
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
             r.get::<_, bool>(2)?,
             tokens(r, 3)?,
-            r.get::<_, i64>(8)?.cast_unsigned(),
+            n,
+            reported(r.get(9)?, r.get(10)?, n),
+            r.get::<_, String>(11)?,
         ))
     })?;
     for row in rows {
-        let (date, model, is_long, t, n) = row?;
-        let mut add = |acc: &mut Acc| acc.add(pricing, &mut unpriced, &model, is_long, &t, n);
+        let (date, model, is_long, t, n, cost, row_provider) = row?;
+        let mut add = |acc: &mut Acc| acc.add(pricing, &mut unpriced, &model, is_long, &t, n, cost);
+        add(by_provider.entry(row_provider.clone()).or_default());
+        if provider.is_some_and(|p| p != row_provider) {
+            continue;
+        }
         add(by_day.entry(date.clone()).or_default());
         add(by_model.entry(model.clone()).or_default());
         add(&mut acc30);
@@ -187,39 +212,51 @@ pub fn dashboard(
 
     let mut by_project: BTreeMap<String, Acc> = BTreeMap::new();
     let mut stmt = conn.prepare(&format!(
-        "SELECT coalesce(project, ''), model, {long}, {sums} FROM usage WHERE provider = ?1 AND ts >= ?2 GROUP BY 1, 2, 3"
+        "SELECT coalesce(project, ''), model, {long}, {sums} FROM usage
+         WHERE ts >= ?1 AND (?2 IS NULL OR provider = ?2) GROUP BY 1, 2, 3"
     ))?;
-    let rows = stmt.query_map(params![provider, cutoff30], |r| {
+    let rows = stmt.query_map(params![cutoff30, provider], |r| {
+        let n = r.get::<_, i64>(8)?.cast_unsigned();
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
             r.get::<_, bool>(2)?,
             tokens(r, 3)?,
-            r.get::<_, i64>(8)?.cast_unsigned(),
+            n,
+            reported(r.get(9)?, r.get(10)?, n),
         ))
     })?;
     for row in rows {
-        let (project, model, is_long, t, n) = row?;
-        by_project
-            .entry(project)
-            .or_default()
-            .add(pricing, &mut unpriced, &model, is_long, &t, n);
+        let (project, model, is_long, t, n, cost) = row?;
+        by_project.entry(project).or_default().add(
+            pricing,
+            &mut unpriced,
+            &model,
+            is_long,
+            &t,
+            n,
+            cost,
+        );
     }
 
-    let window = current_window(store, provider, pricing, now_ms, &mut unpriced)?;
+    let window = if provider.is_none_or(|p| p == CLAUDE_CODE) {
+        current_window(store, CLAUDE_CODE, pricing, now_ms, &mut unpriced)?
+    } else {
+        None
+    };
     let active_model: Option<String> = conn
         .query_row(
-            "SELECT model FROM usage WHERE provider = ?1 ORDER BY ts DESC LIMIT 1",
+            "SELECT model FROM usage WHERE ?1 IS NULL OR provider = ?1 ORDER BY ts DESC LIMIT 1",
             [provider],
             |r| r.get(0),
         )
         .optional()?;
 
     let (records, files, unrecognized, last_ingest_ms) = conn.query_row(
-        "SELECT (SELECT count(*) FROM usage WHERE provider = ?1),
-                (SELECT count(*) FROM cursors WHERE provider = ?1),
-                (SELECT coalesce(sum(unrecognized), 0) FROM provider_stats WHERE provider = ?1),
-                (SELECT max(last_ingest) FROM provider_stats WHERE provider = ?1)",
+        "SELECT (SELECT count(*) FROM usage WHERE ?1 IS NULL OR provider = ?1),
+                (SELECT count(*) FROM cursors WHERE ?1 IS NULL OR provider = ?1),
+                (SELECT coalesce(sum(unrecognized), 0) FROM provider_stats WHERE ?1 IS NULL OR provider = ?1),
+                (SELECT max(last_ingest) FROM provider_stats WHERE ?1 IS NULL OR provider = ?1)",
         [provider],
         |r| {
             Ok((
@@ -232,7 +269,7 @@ pub fn dashboard(
     )?;
 
     Ok(Dashboard {
-        provider: provider.to_owned(),
+        providers: ranked(by_provider, 8),
         today: today_acc.summary,
         last7: acc7.summary,
         last30: acc30.summary,
@@ -316,7 +353,7 @@ fn current_window(
     unpriced: &mut Vec<String>,
 ) -> Result<Option<UsageWindow>> {
     let mut stmt = store.conn.prepare(&format!(
-        "SELECT ts, model, {LONG_CONTEXT} < (input + cw5 + cw1h + cr), input, output, cw5, cw1h, cr
+        "SELECT ts, model, {LONG_CONTEXT} < (input + cw5 + cw1h + cr), input, output, cw5, cw1h, cr, cost
          FROM usage WHERE provider = ?1 AND ts >= ?2 AND ts <= ?3 ORDER BY ts"
     ))?;
     let rows = stmt.query_map(params![provider, now_ms - 24 * HOUR_MS, now_ms], |r| {
@@ -325,11 +362,12 @@ fn current_window(
             r.get::<_, String>(1)?,
             r.get::<_, bool>(2)?,
             tokens(r, 3)?,
+            r.get::<_, Option<f64>>(8)?,
         ))
     })?;
     let mut window: Option<(i64, Acc)> = None;
     for row in rows {
-        let (ts, model, is_long, t) = row?;
+        let (ts, model, is_long, t, cost) = row?;
         if window
             .as_ref()
             .is_none_or(|(start, _)| ts >= start + WINDOW_MS)
@@ -337,7 +375,7 @@ fn current_window(
             window = Some((ts - ts.rem_euclid(HOUR_MS), Acc::default()));
         }
         if let Some((_, acc)) = window.as_mut() {
-            acc.add(pricing, unpriced, &model, is_long, &t, 1);
+            acc.add(pricing, unpriced, &model, is_long, &t, 1, cost);
         }
     }
     Ok(window
@@ -392,15 +430,20 @@ pub fn session_summary(
     let mut acc = Acc::default();
     let mut unpriced = Vec::new();
     let mut stmt = conn.prepare(&format!(
-        "SELECT model, (input + cw5 + cw1h + cr) > {LONG_CONTEXT}, input, output, cw5, cw1h, cr
+        "SELECT model, (input + cw5 + cw1h + cr) > {LONG_CONTEXT}, input, output, cw5, cw1h, cr, cost
          FROM usage WHERE provider = ?1 AND session = ?2"
     ))?;
     let rows = stmt.query_map(params![provider, session_id], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?, tokens(r, 2)?))
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, bool>(1)?,
+            tokens(r, 2)?,
+            r.get::<_, Option<f64>>(7)?,
+        ))
     })?;
     for row in rows {
-        let (model, is_long, t) = row?;
-        acc.add(pricing, &mut unpriced, &model, is_long, &t, 1);
+        let (model, is_long, t, cost) = row?;
+        acc.add(pricing, &mut unpriced, &model, is_long, &t, 1, cost);
     }
     let model = conn
         .query_row(
@@ -449,6 +492,70 @@ mod tests {
     fn in_session(id: &str, ts_ms: i64, cwd: &str, session: &str, model: &str) -> String {
         line(id, ts_ms, model, cwd, 1_000_000, 0)
             .replace(r#""cwd":"#, &format!(r#""sessionId":"{session}","cwd":"#))
+    }
+
+    #[test]
+    fn all_providers_add_up_with_their_reported_cost_and_the_window_is_claude_only() {
+        let (dir, mut store, _provider) = store_with(&[line(
+            "c1",
+            NOW - HOUR_MS,
+            "claude-opus-5-5",
+            "/w",
+            1_000_000,
+            0,
+        )]);
+        let (db, conn) = crate::opencode::tests::fixture(&dir.0);
+        let data = format!(
+            r#"{{"time":{{"created":{}}},"model":{{"id":"some-free-model"}},"cost":0.5,"tokens":{{"input":10,"output":2,"reasoning":0,"cache":{{"read":0,"write":0}}}}}}"#,
+            NOW - 30 * 60_000
+        );
+        crate::opencode::tests::assistant(&conn, "msg_1", NOW - 30 * 60_000, &data);
+        crate::ingest_opencode(&mut store, &db).unwrap();
+
+        let pricing = Pricing::builtin();
+        let claude = pricing
+            .cost(
+                "claude-opus-5-5",
+                &Tokens {
+                    input: 1_000_000,
+                    ..Tokens::default()
+                },
+                true,
+            )
+            .unwrap();
+        let d = dashboard(&store, None, &pricing, NOW).unwrap();
+        assert!(
+            (d.today.cost - (claude + 0.5)).abs() < 1e-9,
+            "{:?}",
+            d.today
+        );
+        assert_eq!(d.today.messages, 2);
+        assert!(
+            !d.today.partial_cost,
+            "opencode's own cost prices its model"
+        );
+        let names: Vec<_> = d
+            .providers
+            .iter()
+            .map(|g| (g.name.as_str(), g.summary.messages))
+            .collect();
+        assert_eq!(names, vec![("claude-code", 1), ("opencode", 1)]);
+        assert!((d.providers[1].summary.cost - 0.5).abs() < 1e-9);
+        assert_eq!(d.window.unwrap().summary.messages, 1); // Claude's limit: opencode does not count
+        assert_eq!(d.status.records, 2);
+
+        // One provider: only its usage, but the tab list still has both; no 5-hour window outside Claude.
+        let o = dashboard(&store, Some("opencode"), &pricing, NOW).unwrap();
+        assert_eq!((o.today.messages, o.status.records), (1, 1));
+        assert!((o.today.cost - 0.5).abs() < 1e-9);
+        assert_eq!(o.models.len(), 1);
+        assert_eq!(o.providers.len(), 2);
+        assert!(o.window.is_none());
+        let c = dashboard(&store, Some("claude-code"), &pricing, NOW).unwrap();
+        assert_eq!(
+            (c.today.messages, c.window.unwrap().summary.messages),
+            (1, 1)
+        );
     }
 
     #[test]
@@ -508,7 +615,7 @@ mod tests {
     #[test]
     fn ranges_series_groups_and_costs() {
         let day = 24 * HOUR_MS;
-        let (_d, store, provider) = store_with(&[
+        let (_d, store, _provider) = store_with(&[
             line("a", NOW - HOUR_MS, "claude-opus-5-5", "/w/a", 1_000_000, 0), // $4
             line(
                 "b",
@@ -529,7 +636,7 @@ mod tests {
             line("d", NOW - 40 * day, "claude-opus-5-5", "/w/a", 1_000_000, 0), // out of range
             line("e", NOW - 2 * HOUR_MS, "mystery-model", "/w/a", 5, 5),
         ]);
-        let d = dashboard(&store, provider.id(), &Pricing::builtin(), NOW).unwrap();
+        let d = dashboard(&store, None, &Pricing::builtin(), NOW).unwrap();
         assert_eq!(d.days.len(), 30);
         assert_eq!(
             d.days.last().unwrap().summary.messages + d.days[d.days.len() - 2].summary.messages,
@@ -557,7 +664,7 @@ mod tests {
 
     #[test]
     fn five_hour_window_chains_and_rounds_to_the_hour() {
-        let (_d, store, provider) = store_with(&[
+        let (_d, store, _provider) = store_with(&[
             line(
                 "w1",
                 NOW - 9 * HOUR_MS + 600_000,
@@ -584,7 +691,7 @@ mod tests {
             ), // 13:20 → window 13:00–18:00
             line("w4", NOW - 60_000, "claude-opus-5-5", "/w", 1, 1),
         ]);
-        let w = dashboard(&store, provider.id(), &Pricing::builtin(), NOW)
+        let w = dashboard(&store, None, &Pricing::builtin(), NOW)
             .unwrap()
             .window
             .unwrap();
@@ -595,10 +702,10 @@ mod tests {
 
     #[test]
     fn no_window_after_five_quiet_hours() {
-        let (_d, store, provider) =
+        let (_d, store, _provider) =
             store_with(&[line("x", NOW - 6 * HOUR_MS, "claude-opus-5-5", "/w", 1, 1)]);
         assert!(
-            dashboard(&store, provider.id(), &Pricing::builtin(), NOW)
+            dashboard(&store, None, &Pricing::builtin(), NOW)
                 .unwrap()
                 .window
                 .is_none()

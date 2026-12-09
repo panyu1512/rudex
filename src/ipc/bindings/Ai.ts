@@ -4,4 +4,9 @@ export type Ai = {
 /**
  * Read Claude Code's local logs (`~/.claude/projects`). Off: they are never opened. Applies on restart.
  */
-claude_code: boolean, };
+claude_code: boolean, 
+/**
+ * Read opencode's local database (`~/.local/share/opencode/opencode.db`): token counts only, never messages
+ * or credentials. Applies on restart.
+ */
+opencode: boolean, };

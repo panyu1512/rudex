@@ -17,6 +17,7 @@
 
 [ai]
 # claude_code = true        # usage panel from ~/.claude/projects; false = never read (applies on restart)
+# opencode = true           # token counts from opencode's database; false = never read (applies on restart)
 
 [keybindings]
 # Your bindings override the defaults ("chord" = "action"). Modifiers: ctrl, alt, shift, cmd.

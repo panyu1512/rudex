@@ -63,11 +63,17 @@ pub struct Shell {
 pub struct Ai {
     /// Read Claude Code's local logs (`~/.claude/projects`). Off: they are never opened. Applies on restart.
     pub claude_code: bool,
+    /// Read opencode's local database (`~/.local/share/opencode/opencode.db`): token counts only, never messages
+    /// or credentials. Applies on restart.
+    pub opencode: bool,
 }
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { claude_code: true }
+        Self {
+            claude_code: true,
+            opencode: true,
+        }
     }
 }
 

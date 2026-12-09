@@ -5,6 +5,7 @@
 mod claude;
 mod dashboard;
 mod ingest;
+mod opencode;
 mod pricing;
 mod store;
 
@@ -18,6 +19,7 @@ pub use dashboard::{
     Dashboard, Day, Group, SessionSummary, Status, Summary, UsageWindow, dashboard, session_summary,
 };
 pub use ingest::{IngestStats, ingest};
+pub use opencode::{OPENCODE, ingest_opencode, opencode_dir};
 pub use pricing::Pricing;
 pub use store::Store;
 

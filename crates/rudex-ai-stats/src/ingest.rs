@@ -36,6 +36,12 @@ pub fn ingest(store: &mut Store, provider: &dyn UsageProvider) -> Result<IngestS
             stats.unrecognized += file_stats.unrecognized;
         }
     }
+    record_stats(store, provider.id(), stats.unrecognized)?;
+    Ok(stats)
+}
+
+/// Adds this run's unrecognized count and marks the ingest time.
+pub(crate) fn record_stats(store: &Store, provider: &str, unrecognized: usize) -> Result<()> {
     #[allow(clippy::cast_possible_truncation)] // ms since 1970 fit an i64
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -44,12 +50,12 @@ pub fn ingest(store: &mut Store, provider: &dyn UsageProvider) -> Result<IngestS
         "INSERT INTO provider_stats (provider, unrecognized, last_ingest) VALUES (?1, ?2, ?3)
          ON CONFLICT (provider) DO UPDATE SET unrecognized = unrecognized + ?2, last_ingest = ?3",
         params![
-            provider.id(),
-            i64::try_from(stats.unrecognized).unwrap_or(i64::MAX),
+            provider,
+            i64::try_from(unrecognized).unwrap_or(i64::MAX),
             now
         ],
     )?;
-    Ok(stats)
+    Ok(())
 }
 
 /// Files under `dir` the provider wants. Symlinks are not followed: only what really lives under the root is read.

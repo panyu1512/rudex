@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::Result;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2; // 2: `cost` reported by the provider
 
 pub struct Store {
     pub(crate) conn: Connection,
@@ -43,6 +43,7 @@ impl Store {
                 session TEXT, project TEXT, model TEXT NOT NULL,
                 input INTEGER NOT NULL, output INTEGER NOT NULL, cw5 INTEGER NOT NULL, cw1h INTEGER NOT NULL,
                 cr INTEGER NOT NULL,
+                cost REAL, -- USD as the provider itself reports it (opencode); NULL: priced from pricing.toml
                 PRIMARY KEY (provider, dedup_key)) WITHOUT ROWID;
              CREATE INDEX IF NOT EXISTS usage_ts ON usage (provider, ts);
              CREATE TABLE IF NOT EXISTS cursors (
