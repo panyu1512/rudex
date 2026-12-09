@@ -5,7 +5,12 @@ import type { Status } from "./Status";
 import type { Summary } from "./Summary";
 import type { UsageWindow } from "./UsageWindow";
 
-export type Dashboard = { provider: string, today: Summary, last7: Summary, last30: Summary, 
+export type Dashboard = { 
+/**
+ * Last 30 days per provider id (`claude-code`, `opencode`), most expensive first. Always every provider,
+ * whatever the filter: it lists the panel's tabs.
+ */
+providers: Array<Group>, today: Summary, last7: Summary, last30: Summary, 
 /**
  * Oldest first, one entry per day (empty days included).
  */

@@ -23,7 +23,8 @@ export const resize = (id: SessionId, cols: number, rows: number) => invoke<null
 export const ack = (id: SessionId, bytes: number) => invoke<null>("session_ack", { id, bytes });
 export const openUrl = (url: string) => invoke<null>("open_url", { url });
 export const configGet = () => invoke<Loaded>("config_get");
-export const aiDashboard = () => invoke<Dashboard>("ai_dashboard");
+/** `provider`: one provider id, or `null` for all of them together. */
+export const aiDashboard = (provider: string | null) => invoke<Dashboard>("ai_dashboard", { provider });
 export const aiReindex = () => invoke<null>("ai_reindex");
 export const aiSession = (cwd: string, sinceMs: number) => invoke<SessionSummary | null>("ai_session", { cwd, sinceMs });
 export const stateLoad = () => invoke<string | null>("state_load");

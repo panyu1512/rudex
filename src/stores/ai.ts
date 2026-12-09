@@ -14,6 +14,9 @@ interface AiState {
   /** Usage of the Claude Code session running in the focused pane, if any. */
   session: SessionSummary | null;
   error: string | null;
+  /** The provider shown in the bar and the details (`null`: all of them together). */
+  view: string | null;
+  setView: (view: string | null) => void;
   toggle: () => void;
   refresh: () => Promise<void>;
 }
@@ -34,6 +37,11 @@ export const useAi = create<AiState>()((set, get) => ({
   data: null,
   session: null,
   error: null,
+  view: "claude-code",
+  setView: (view) => {
+    set({ view });
+    void get().refresh();
+  },
   toggle: () => {
     const open = !get().open;
     set({ open });
@@ -42,7 +50,11 @@ export const useAi = create<AiState>()((set, get) => ({
   refresh: async () => {
     try {
       const claude = focusedClaude();
-      const [data, session] = await Promise.all([ipc.aiDashboard(), claude ? ipc.aiSession(claude.cwd, claude.since) : null]);
+      const view = get().view;
+      const [data, session] = await Promise.all([ipc.aiDashboard(view), claude ? ipc.aiSession(claude.cwd, claude.since) : null]);
+      // The chosen provider has no usage (e.g. only opencode is used): show the first one that does.
+      const first = data.providers[0]?.name;
+      if (view !== null && first !== undefined && !data.providers.some((p) => p.name === view)) return get().setView(first);
       set({ data, session, error: null });
     } catch (e) {
       set({ error: String(e) });

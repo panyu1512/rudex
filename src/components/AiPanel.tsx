@@ -7,7 +7,9 @@ import type { Summary } from "../ipc/bindings/Summary";
 import * as ipc from "../ipc/commands";
 import { compact, duration, money, projectName, totalTokens } from "../aiFormat";
 import { useAi } from "../stores/ai";
-import claudeIcon from "../assets/claude.svg";
+import { AiSource } from "./AiStatusBar";
+import { hasClaudeParts, PROVIDERS, providerName } from "../aiProviders";
+import { nextTabIndex } from "../a11y";
 import * as registry from "../terminal/registry";
 import { sessionOf, useTabs } from "../stores/tabs";
 
@@ -18,7 +20,7 @@ function focusTerminal() {
 }
 
 export default function AiPanel() {
-  const { data, error, toggle } = useAi();
+  const { data, error, view, toggle } = useAi();
   const ref = useRef<HTMLElement>(null);
 
   // Keyboard users land inside the panel; Esc (only when focus is here, so vim keeps its Esc) closes it and
@@ -46,23 +48,27 @@ export default function AiPanel() {
     <section ref={ref} id="ai-details" className="ai-panel" aria-label="AI usage details" tabIndex={-1} onKeyDown={onKeyDown}>
       <header className="ai-head">
         <h2>
-          <img src={claudeIcon} alt="" className="ai-logo" />
-          Claude Code
+          <AiSource />
         </h2>
         <span className="ai-note">local · estimated cost</span>
         <button type="button" aria-label="Close AI usage details" onClick={() => { toggle(); focusTerminal(); }}>
           ×
         </button>
       </header>
+      {data && data.providers.length > 1 && <ViewTabs providers={data.providers.map((p) => p.name)} />}
       {error && <p role="alert" className="ai-warn">{error}</p>}
       {!data ? (
         <p className="ai-muted">Loading…</p>
       ) : data.status.records === 0 ? (
-        <p className="ai-muted">No Claude Code usage found in ~/.claude/projects.</p>
+        <p className="ai-muted">No AI usage found (Claude Code in ~/.claude/projects, opencode in ~/.local/share/opencode).</p>
       ) : (
         <>
-          <SessionCard />
-          <WindowCard data={data} />
+          {hasClaudeParts(view) && (
+            <>
+              <SessionCard />
+              <WindowCard data={data} />
+            </>
+          )}
           <section className="ai-tiles" aria-label="Totals">
             <Tile label="Today" s={data.today} />
             <Tile label="7 days" s={data.last7} />
@@ -71,6 +77,7 @@ export default function AiPanel() {
           <DailyChart days={data.days} />
           <TokenBreakdown s={data.last30} />
           <Ranking title="Projects · 30 days" groups={data.projects} name={projectName} />
+          {view === null && <Ranking title="Assistants · 30 days" groups={data.providers} name={providerName} />}
           <Ranking title="Models · 30 days" groups={data.models} name={(m) => m} />
         </>
       )}
@@ -80,6 +87,40 @@ export default function AiPanel() {
 }
 
 type Dashboard = NonNullable<ReturnType<typeof useAi.getState>["data"]>;
+
+/** One tab per assistant with usage, plus "All" (WAI-ARIA tabs; arrows move and select). */
+function ViewTabs({ providers }: { providers: string[] }) {
+  const { view, setView } = useAi();
+  const views: (string | null)[] = [null, ...providers];
+  return (
+    <div role="tablist" aria-label="Assistant" className="ai-view-tabs">
+      {views.map((v, i) => (
+        <button
+          key={v ?? "all"}
+          type="button"
+          role="tab"
+          aria-selected={v === view}
+          tabIndex={v === view ? 0 : -1}
+          onClick={() => setView(v)}
+          onKeyDown={(e) => {
+            const next = nextTabIndex(e.key, i, views.length);
+            if (next === undefined) return;
+            e.preventDefault();
+            setView(views[next] ?? null);
+            (e.currentTarget.parentElement?.children[next] as HTMLElement | undefined)?.focus();
+          }}
+        >
+          {v === null ? "All" : (
+            <>
+              {PROVIDERS[v] && <img src={PROVIDERS[v].icon} alt="" className="ai-logo" />}
+              {providerName(v)}
+            </>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function SessionCard() {
   const session = useAi((s) => s.session);

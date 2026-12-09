@@ -153,7 +153,7 @@ function run(action: Action) {
     case "find":
       return useSearch.getState().setOpen(true);
     case "toggle_ai_panel":
-      return loaded().config.ai.claude_code ? useAi.getState().toggle() : undefined;
+      return aiOn(loaded().config.ai) ? useAi.getState().toggle() : undefined;
     case "toggle_block_fold": {
       const b = entry && registry.targetBlock(entry);
       if (entry && b) entry.blockView.toggleFold(b);
@@ -173,11 +173,14 @@ function applyTheme({ theme }: Loaded) {
   root.setProperty("--chart-bar", isDark(theme.background) ? "#4f9de6" : "#2f6fd6");
 }
 
+/** The usage bar shows while any provider is on. */
+const aiOn = (ai: Loaded["config"]["ai"]) => ai.claude_code || ai.opencode;
+
 let started = false; // React StrictMode runs effects twice in dev
 
 export function App() {
   const activeTab = useTabs((s) => s.tabs.find((t) => t.id === s.active));
-  const aiEnabled = useConfig((s) => s.loaded?.config.ai.claude_code ?? true);
+  const aiEnabled = useConfig((s) => (s.loaded ? aiOn(s.loaded.config.ai) : true));
   const aiOpen = useAi((s) => s.open) && aiEnabled;
   const searchOpen = useSearch((s) => s.open);
   const activeId = activeTab ? sessionOf(activeTab) : undefined;
@@ -226,8 +229,14 @@ export function App() {
       const onFirstOutput = (chunk: Uint8Array) => {
         if (first) {
           first = false;
-          // Wait one frame so the mark lands after the first output is rendered.
-          firstOutputMs = new Promise((r) => requestAnimationFrame(() => r(invoke<number>("bench_mark", { label: "first_output_painted" }))));
+          // Wait one frame so the mark lands after the first output is rendered; the usage bar fills right after
+          // (the cache answers in ~10 ms; new logs are ingested in the background and arrive as `ai-updated`).
+          firstOutputMs = new Promise((r) =>
+            requestAnimationFrame(() => {
+              r(invoke<number>("bench_mark", { label: "first_output_painted" }));
+              void useAi.getState().refresh();
+            }),
+          );
         }
         onParsed(chunk);
       };
@@ -241,7 +250,7 @@ export function App() {
       useTabs.subscribe((s, prev) => {
         if (s.active !== prev.active || s.tabs.find((t) => t.id === s.active)?.focus !== prev.tabs.find((t) => t.id === prev.active)?.focus) refreshSoon();
       });
-      // The bar fills in once the terminal is up (ingest also starts after the first frame).
+      // Fallback for a shell that prints nothing (the first output normally triggers the refresh).
       setTimeout(() => void useAi.getState().refresh(), 1000);
       const entry = registry.get(ipc.PRESPAWNED);
       if (benchMode && entry) {

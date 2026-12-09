@@ -129,3 +129,7 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .tab .title:focus-visible { outline: 1px solid var(--fg); outline-offset: 2px; border-radius: 2px; }
 .ai-panel:focus { outline: none; } /* focused programmatically as a container */
+.ai-view-tabs { display: flex; gap: 4px; margin: 0 0 8px; border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent); }
+.ai-view-tabs button { display: flex; align-items: center; gap: 6px; border: 0; border-radius: 4px 4px 0 0; padding: 4px 10px;
+  opacity: 0.72; }
+.ai-view-tabs button[aria-selected="true"] { opacity: 1; box-shadow: inset 0 -2px 0 var(--fg); }
