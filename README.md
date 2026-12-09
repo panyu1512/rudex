@@ -2,13 +2,13 @@
 
 # Rudex
 
-A minimal terminal emulator for macOS and Linux with **command blocks** and an **AI assistant usage panel** (Claude Code) that only reads local files. Built with Rust, Tauri v2 and React.
+A minimal terminal emulator for macOS and Linux with **command blocks** and an **AI assistant usage panel** (Claude Code, opencode) that only reads local files. Built with Rust, Tauri v2 and React.
 
 - **A real terminal:** native PTY, your login shell, xterm.js with WebGL (falling back to the DOM renderer if WebGL fails).
 - **Blocks:** every command is a block with its status (exit code, duration, cwd). Navigate between them, copy the command or the output, fold and re-run them. Works with zsh, fish and bash ≥ 4.4, without touching your dotfiles.
 - **Tabs and split panes**, restored with each pane's directory when you reopen the app.
 - **Themes, keybindings and configuration** in TOML, with hot-reload.
-- **AI usage:** tokens, estimated cost, the 5-hour window and history by day, project and model, read from `~/.claude/projects` — plus the session of the `claude` running in the focused pane.
+- **AI usage:** tokens, estimated cost, the 5-hour window and history by day, project and model, read from Claude Code's logs and opencode's database — one tab per assistant plus a global one, and the session of the `claude` running in the focused pane.
 - **Privacy:** nothing leaves your machine (see below).
 
 Status: **v0.5**. Design and decisions in [`docs/`](docs/).
@@ -69,7 +69,8 @@ screen_reader = false           # VoiceOver / Orca support
 integration = true              # command blocks (new tabs)
 
 [ai]
-claude_code = true              # false: ~/.claude is never read and the usage bar is hidden (restart to re-enable)
+claude_code = true              # false: ~/.claude is never read (restart to re-enable)
+opencode = true                 # false: opencode's database is never read; with both off the usage bar is hidden
 
 [keybindings]
 "cmd+k" = "new_tab"             # your bindings override the defaults
@@ -129,11 +130,15 @@ Rudex **makes no network connections**:
 - There is no telemetry and no automatic update.
 - CI runs the app on Linux under `strace` and fails on any IPv4 or IPv6 `connect()`.
 
-The AI panel reads **only** `~/.claude/projects/**/*.jsonl` and keeps a rebuildable cache in:
+The AI panel reads **only**:
+- Claude Code: `~/.claude/projects/**/*.jsonl`;
+- opencode: `~/.local/share/opencode/opencode.db` (or `$XDG_DATA_HOME/opencode`), opened read-only. Only the token counts, model, time, cost and session directory of each response are read, inside SQLite: the text of your conversations never reaches Rudex, and the account and credential tables in that database are never queried.
+
+It keeps a rebuildable cache in:
 - macOS: `~/Library/Application Support/rudex/usage.db`
 - Linux: `~/.local/share/rudex/usage.db`
 
-It stores token counts, model, date and project folder, **never the content of your conversations**. With `[ai] claude_code = false` Rudex does not read those logs at all; the existing cache is kept until you delete it.
+It stores token counts, model, date and project folder, **never the content of your conversations**. With `[ai] claude_code = false` or `opencode = false` Rudex does not read that source at all; the existing cache is kept until you delete it.
 
 Rudex keeps a small local log of its own warnings and errors, rotated at 1 MiB (one old file kept):
 - macOS: `~/Library/Logs/dev.rudex.app/rudex.log`
@@ -150,3 +155,4 @@ Dual-licensed: [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your optio
 
 - The Geist Mono typeface is included under the SIL Open Font License ([text](src/assets/fonts/GeistMono-OFL.txt)).
 - The Claude icon comes from Simple Icons (CC0). "Claude" is a trademark of Anthropic and is used here only to identify the source of the data.
+- The opencode icon comes from opencode.ai and is used here only to identify the source of the data.

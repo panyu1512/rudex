@@ -2,7 +2,7 @@
 
 Estimation assumptions: a single developer, side project. Estimates are **relative**, in sizes: S = 1, M = 2, L = 4, XL = 8 points. No dates. Every phase ends in something usable and tagged (`v0.N`).
 
-Status: **F0–F5 done** (the MVP was tagged `v0.4.0`); F6 in progress, first public release `v0.5.0` (splits, layout restore, pane ↔ AI session, accessibility, local log and provider toggle done; new providers pending, waiting for real logs to build fixtures from).
+Status: **F0–F5 done** (the MVP was tagged `v0.4.0`); F6 in progress, first public release `v0.5.0` (splits, layout restore, pane ↔ AI session, accessibility, local log, provider toggle and opencode done; Codex and Gemini pending, waiting for real logs to build fixtures from).
 
 ---
 
@@ -121,10 +121,11 @@ Done:
 - **Pane ↔ AI session** (RF-10): when the focused pane runs `claude`, the usage bar and details show that session's cost, tokens and model.
 - **Accessibility**: opt-in xterm screen reader mode (`[terminal] screen_reader`); selected blocks are announced (command, exit code, duration, cwd); WAI-ARIA tabs with arrow keys; labelled panes; the AI details take focus and close with Esc. CI runs axe-core on the real app (overlays open) and fails on serious or critical violations.
 - **Local log** (RNF-10): leveled warnings and errors in the platform log folder, rotated at 1 MiB.
-- **Provider toggle** (RF-09): `[ai] claude_code = false` never reads `~/.claude` and hides the usage bar.
+- **Provider toggle** (RF-09): one boolean per provider under `[ai]`; a disabled one is never read, and with all of them off the usage bar is hidden.
+- **opencode provider**: token counts from its SQLite database (read-only, never messages or credentials), costs as opencode reports them. The bar and the details show one assistant at a time, with a tab per assistant and an "All" tab.
 
 Pending:
-- **Codex CLI**, **Gemini CLI** and **opencode** providers (S–M each): implement the trait, add fixtures, enable/disable in config.
+- **Codex CLI** and **Gemini CLI** providers (S–M each): implement the trait, add fixtures, enable/disable in config. Waiting for real logs.
 
 v1 criterion: every RF in document 01 is met (except those marked out of scope) and every RNF is measured in CI or in the release benchmark.
 
