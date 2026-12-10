@@ -65,6 +65,78 @@ export function percentile(sorted: number[], p: number): number {
   return sorted[Math.max(0, i)] ?? Number.NaN;
 }
 
+const nextFrame = () => new Promise<number>((r) => requestAnimationFrame(r));
+
+/** RNF-04: a 100k-line scrollback holding 2 000 command blocks, written straight into xterm (no PTY). */
+async function scrollStage(t: MountedTerminal) {
+  const registry = await import("./terminal/registry");
+  const BLOCKS = 2000;
+  const LINES = 50;
+  const scrollback = t.term.options.scrollback ?? 10_000;
+  t.term.options.scrollback = 100_000;
+  const osc = (s: string) => `\x1b]133;${s}\x07`;
+  const body = Array.from({ length: LINES }, (_, j) => `output line ${j} · lorem ipsum dolor sit amet 0123456789\r\n`).join("");
+  // One write: awaiting xterm once per block would measure 2 000 frame round trips, not the blocks' cost.
+  const all = Array.from({ length: BLOCKS }, (_, i) => `${osc("A")}$ ${osc("B")}make target-${i}\r\n${osc("C")}${body}${osc("D;0")}`).join("");
+  const w0 = performance.now();
+  await new Promise<void>((r) => t.term.write(all, r));
+  const writeMs = performance.now() - w0;
+  const blocks = registry.visibleBlocks(t).length;
+  const lines = t.term.buffer.active.length;
+
+  // Frame gaps with and without scrolling: the idle ones are the webview's own frame cadence, so scrolling is
+  // smooth when it keeps that cadence (no frame longer than an idle one).
+  const frames = async (each: () => void) => {
+    const gaps: number[] = [];
+    let last = await nextFrame();
+    for (let i = 0; i < 120; i++) {
+      each();
+      const now = await nextFrame();
+      gaps.push(now - last);
+      last = now;
+    }
+    return gaps.sort((a, b) => a - b);
+  };
+  const idle = await frames(() => {});
+  t.term.scrollToTop();
+  await nextFrame();
+  const step = Math.ceil(lines / 120);
+  const gaps = await frames(() => t.term.scrollLines(step)); // the whole buffer, top to bottom
+
+  // ⌘↑ / ⌘↓ go through visibleBlocks + selectBlock (highlight, announcement, scroll): jump far, then step.
+  const visibleNow = registry.visibleBlocks(t);
+  const target = visibleNow[Math.floor(visibleNow.length / 2)];
+  const j0 = performance.now();
+  if (target) registry.selectBlock(t, target);
+  await nextFrame();
+  const jumpToBlockMs = performance.now() - j0;
+  const presses: number[] = [];
+  for (let i = 0; i < 20; i++) {
+    const p0 = performance.now();
+    const visible = registry.visibleBlocks(t); // what stepBlock (App.tsx) does on every key
+    const prev = visible[Math.max(0, (t.selected ? visible.indexOf(t.selected) : visible.length) - 1)];
+    if (prev) registry.selectBlock(t, prev);
+    await nextFrame();
+    presses.push(performance.now() - p0);
+  }
+  presses.sort((a, b) => a - b);
+
+  t.term.clearSelection();
+  delete t.selected;
+  t.term.clear();
+  t.term.options.scrollback = scrollback;
+  return {
+    lines,
+    blocks,
+    writeMs: round(writeMs),
+    idleFrameP95Ms: round(percentile(idle, 95)),
+    scrollFrameP95Ms: round(percentile(gaps, 95)),
+    scrollFrameMaxMs: round(gaps.at(-1) ?? Number.NaN),
+    jumpToBlockMs: round(jumpToBlockMs),
+    prevBlockKeyP95Ms: round(percentile(presses, 95)),
+  };
+}
+
 /** Longest gap between animation frames while `work` runs: a proxy for UI jank. */
 async function maxFrameGap<T>(work: () => Promise<T>): Promise<[T, number]> {
   let running = true;
@@ -116,6 +188,7 @@ export async function runBench(t: MountedTerminal, firstOutputMs: number, mode: 
 
   let throughput: { mib: number; seconds: number; mibPerSec: number; maxFrameGapMs: number; xtermOnlyMiBps: number } | null = null;
   let ctrlCUnderFloodMs: number | null = null;
+  let scroll: Awaited<ReturnType<typeof scrollStage>> | null = null;
   if (mode === "full") {
     // 2. Throughput: 100 MiB through the whole pipeline.
     await t.write("clear\r");
@@ -136,6 +209,11 @@ export async function runBench(t: MountedTerminal, firstOutputMs: number, mode: 
     const x0 = performance.now();
     for (let i = 0; i < 20; i++) await new Promise<void>((r) => t.term.write(chunk, r));
     const xtermOnlyMiBps = (20 * chunk.length) / 1048576 / ((performance.now() - x0) / 1000);
+
+    // 2c. RNF-04: scrolling a 100k-line scrollback with thousands of blocks, and jumping between blocks.
+    scroll = await scrollStage(t);
+    await t.write("clear\r");
+    await sleep(500);
 
     // 3. Ctrl+C while flooding: time until the shell answers again.
     await t.write("yes\r");
@@ -192,6 +270,7 @@ export async function runBench(t: MountedTerminal, firstOutputMs: number, mode: 
     keyEchoMs: { n: samples.length, p50: round(percentile(samples, 50)), p95: round(percentile(samples, 95)), max: round(samples.at(-1) ?? Number.NaN) },
     throughput,
     ctrlCUnderFloodMs,
+    scroll,
     webglLossFallbackOk: fallbackOk,
     pageErrors,
     a11yViolations,
