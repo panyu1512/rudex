@@ -122,6 +122,7 @@ Done:
 - **Accessibility**: opt-in xterm screen reader mode (`[terminal] screen_reader`); selected blocks are announced (command, exit code, duration, cwd); WAI-ARIA tabs with arrow keys; labelled panes; the AI details take focus and close with Esc. CI runs axe-core on the real app (overlays open) and fails on serious or critical violations.
 - **Local log** (RNF-10): leveled warnings and errors in the platform log folder, rotated at 1 MiB.
 - **Provider toggle** (RF-09): one boolean per provider under `[ai]`; a disabled one is never read, and with all of them off the usage bar is hidden.
+- **RNF-04 measured** (`npm run bench`, `scroll`): a 100k-line scrollback with ~2 000 blocks scrolls without dropping frames; jumping between blocks takes one or two frames. See [bench/f0.md](bench/f0.md).
 - **opencode provider**: token counts from its SQLite database (read-only, never messages or credentials), costs as opencode reports them. The bar and the details show one assistant at a time, with a tab per assistant and an "All" tab.
 
 Pending:
