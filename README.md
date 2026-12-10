@@ -11,7 +11,7 @@ A minimal terminal emulator for macOS and Linux with **command blocks** and an *
 - **AI usage:** tokens, estimated cost, the 5-hour window and history by day, project and model, read from Claude Code's logs and opencode's database — one tab per assistant plus a global one, and the session of the `claude` running in the focused pane.
 - **Privacy:** nothing leaves your machine (see below).
 
-Status: **v0.5**. Design and decisions in [`docs/`](docs/).
+Status: **v0.6**. Design and decisions in [`docs/`](docs/).
 
 ## Install
 
